@@ -16,6 +16,7 @@
   const R = (ctx, c, x, y, w, h) => { ctx.fillStyle = c; ctx.fillRect(Math.round(x), Math.round(y), w, h); };
   const pad = (n, l) => String(n).padStart(l, '0');
   const BUF = CB.inputBuffer;
+  const CLEAR_BTN = { x: 96, y: 143, w: 128, h: 14 };
 
   class Game {
     constructor(canvas) {
@@ -27,12 +28,45 @@
       this.clock = 0;
       this.paused = false;
       this.debug = false;
+      this.save = this.loadSave();
+      this.devUnlockAll = false;
       this.weapon = C.weapons.scimitar;
+      this.swapT = 0; this.resetArm = 0; this.newUnlock = null;
+      canvas.addEventListener('pointerdown', e => {
+        Au.unlock();
+        const r = canvas.getBoundingClientRect();
+        this.onPointer((e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height);
+      });
       this.titleCam = 0;
       this.fps = 60; this._fpsT = performance.now(); this._fpsN = 0;
       this.resize();
       window.addEventListener('resize', () => this.resize());
       document.addEventListener('visibilitychange', () => { if (document.hidden && this.scene === 'play') this.paused = true; });
+    }
+
+    // ============================================================ SAVE ======
+    loadSave() {
+      let d = null;
+      try { d = JSON.parse(localStorage.getItem('pb_save_v1')); } catch (e) { d = null; }
+      if (!d || typeof d !== 'object') d = {};
+      const unlocked = Array.isArray(d.unlocked) ? d.unlocked.filter(id => C.weapons[id]) : [];
+      if (!unlocked.includes('scimitar')) unlocked.unshift('scimitar');
+      return { unlocked, cleared: Array.isArray(d.cleared) ? d.cleared : [] };
+    }
+    writeSave() { try { localStorage.setItem('pb_save_v1', JSON.stringify(this.save)); } catch (e) { /* storage blocked: play on */ } }
+    isUnlocked(id) { return this.devUnlockAll || this.save.unlocked.includes(id); }
+
+    onPointer(x, y) {
+      const B = CLEAR_BTN;
+      if (this.scene === 'title') this.startStage(0);
+      else if (this.scene === 'clear' && this.endT > 50 && x >= B.x && x <= B.x + B.w && y >= B.y && y <= B.y + B.h) this.nextStage();
+      else if (this.scene === 'over' && this.endT > 50) this.startStage(this.stageIndex);
+    }
+
+    nextStage() {
+      if (this.newUnlock) this.weapon = C.weapons[this.newUnlock];          // equip the fresh reward
+      const i = this.stageIndex + 1;
+      this.startStage(i < C.stages.length ? i : this.stageIndex);
     }
 
     resize() {
@@ -60,6 +94,8 @@
       this.introT = 170; this.clearT = 0; this.deadT = 0; this.endT = 0;
       this.hint = { text: 'D: WALK RIGHT   W/S: MOVE IN THE LANE', t: 260 };
       this.paused = false;
+      if (!this.isUnlocked(this.weapon.id)) this.weapon = C.weapons.scimitar;
+      this.newUnlock = null;
       this.scene = 'play';
       In.consumeAll();
       Au.play('select');
@@ -72,7 +108,7 @@
         meter: 0, heroic: { active: false, t: 0 },
         atk: null, comboStep: 0, comboTimer: 0,
         rollCd: 0, rollDir: { x: 1, y: 0 }, guardCd: 0, blockT: 0, parryUsed: false, counterT: 0, parryFlash: 0,
-        capeTrail: 0, trail: [], spk: {}, hpGhost: HC.maxHp,
+        capeTrail: 0, trail: [], spk: {}, hpGhost: HC.maxHp, swapCd: 0, lastHeavyHit: -999,
       };
     }
 
@@ -108,6 +144,11 @@
       this.clock++;
       if (In.buffered('mute', 0)) { In.consume('mute'); Au.toggleMute(); }
       if (In.buffered('debug', 0)) { In.consume('debug'); this.debug = !this.debug; }
+      if (In.buffered('unlock', 0)) {
+        In.consume('unlock'); this.devUnlockAll = !this.devUnlockAll; Au.play('unlock');
+        if (this.scene === 'play') this.hint = { text: this.devUnlockAll ? 'DEV: ALL WEAPONS UNLOCKED' : 'DEV UNLOCK OFF', t: 140 };
+      }
+      if (this.swapT > 0) this.swapT--;
       this.frozen = false;
       if (this.scene === 'title') this.updateTitle();
       else if (this.scene === 'play') this.updatePlay();
@@ -117,6 +158,13 @@
 
     updateTitle() {
       this.titleCam += 0.35;
+      if (this.resetArm > 0) this.resetArm--;
+      if (In.buffered('reset', 0)) {
+        In.consume('reset');
+        if (this.resetArm > 0) { this.save = { unlocked: ['scimitar'], cleared: [] }; this.weapon = C.weapons.scimitar; this.writeSave(); this.resetArm = 0; this.resetMsg = 90; Au.play('locked'); }
+        else { this.resetArm = 120; Au.play('select'); }
+      }
+      if (this.resetMsg > 0) this.resetMsg--;
       if (In.buffered('confirm', 0) || In.buffered('light', 0) || In.buffered('roll', 0)) this.startStage(0);
     }
 
@@ -124,7 +172,7 @@
       this.endT++;
       this.fadeParticles();
       if (this.endT > 50) {
-        if (In.buffered('confirm', 0) || In.buffered('light', 0)) this.startStage(this.stageIndex);
+        if (In.buffered('confirm', 0) || In.buffered('light', 0)) { if (this.scene === 'clear') this.nextStage(); else this.startStage(this.stageIndex); }
         else if (In.buffered('pause', 0)) { In.consume('pause'); this.scene = 'title'; }
       }
     }
@@ -150,7 +198,7 @@
       this.updateFx();
       if (this.comboT > 0 && --this.comboT === 0) this.combo = 0;
 
-      if (this.clearT > 0 && --this.clearT === 0) { this.scene = 'clear'; this.endT = 0; Au.play('clear'); this.rank = this.computeRank(); }
+      if (this.clearT > 0 && --this.clearT === 0) { this.scene = 'clear'; this.endT = 0; Au.play('clear'); this.rank = this.computeRank(); this.grantUnlock(); }
       if (this.hero.state === 'dead' && ++this.deadT > 100) { this.scene = 'over'; this.endT = 0; }
     }
 
@@ -206,6 +254,7 @@
       const my = (In.down('down') ? 1 : 0) - (In.down('up') ? 1 : 0);
       const adv = h.heroic.active ? C.heroic.speedMul : 1;
 
+      this.handleWeaponSwitch(h);
       switch (h.state) {
         case 'idle': case 'walk': this.heroFree(h, mx, my); break;
         case 'attack': this.heroAttack(h, mx, my, adv); break;
@@ -258,15 +307,17 @@
     startAttack(h, kind, mx, step = 0) {
       const w = this.weapon;
       let def;
+      step = Math.min(step, w.light.length - 1);
       if (kind === 'light') def = w.light[step];
       else if (kind === 'heavy') def = w.heavy;
       else if (kind === 'counter') def = w.counter;
+      else if (kind === 'switch') def = C.switchStrike;
       else def = w.dashCut;
-      h.atk = { kind, step, def, t: 0, hit: new Set(), counter: kind === 'counter', fx: false, blocked: false };
+      h.atk = { kind, step, last: w.light.length - 1, def, t: 0, hit: new Set(), counter: kind === 'counter', fx: false, blocked: false };
       if (kind === 'counter') h.counterT = 0;
       if (mx) h.face = mx;
       setS(h, 'attack');
-      Au.play(kind === 'heavy' || kind === 'counter' ? 'swingHeavy' : 'swingLight');
+      Au.play(kind === 'heavy' || kind === 'counter' || kind === 'switch' ? 'swingHeavy' : 'swingLight', w.weight);
     }
 
     heroAttack(h, mx, my, adv) {
@@ -283,13 +334,13 @@
         if (In.buffered('roll', BUF) && h.rollCd <= 0) { this.startRoll(h, mx, my); return; }
         if (In.buffered('heavy', BUF) && a.kind !== 'heavy') { In.consume('heavy'); this.startAttack(h, 'heavy', mx); return; }
         if (In.buffered('light', BUF)) {
-          if (a.kind === 'light' && a.step < 2 && a.t >= e + 1) { In.consume('light'); this.startAttack(h, 'light', mx, a.step + 1); return; }
-          if ((a.kind !== 'light' || a.step === 2) && late) { In.consume('light'); this.startAttack(h, 'light', mx, 0); return; }
+          if (a.kind === 'light' && a.step < a.last && a.t >= e + 1) { In.consume('light'); this.startAttack(h, 'light', mx, a.step + 1); return; }
+          if ((a.kind !== 'light' || a.step >= a.last) && late) { In.consume('light'); this.startAttack(h, 'light', mx, 0); return; }
         }
         if (In.down('block') && h.guardCd <= 0 && late) { this.startBlock(h); return; }
       }
       if (a.t >= tot) {
-        const chain = a.kind === 'light' && a.step < 2;
+        const chain = a.kind === 'light' && a.step < a.last;
         h.comboStep = chain ? a.step + 1 : 0;
         h.comboTimer = chain ? CB.comboWindow : 0;
         h.atk = null;
@@ -359,9 +410,9 @@
     heroHitscan(h, a) {
       const d = a.def;
       for (const e of this.enemies) {
-        if (a.hit.has(e) || e.state === 'dead' || e.state === 'knocked' || e.state === 'getup' || e.state === 'enter') continue;
+        if (a.hit.has(e) || e.state === 'dead' || (e.state === 'knocked' && !d.juggle) || e.state === 'getup' || e.state === 'enter') continue;
         const fwd = (e.x - h.x) * h.face;
-        if (fwd < -3 || fwd - e.halfW > d.reach || Math.abs(e.y - h.y) > TOL) continue;
+        if (fwd < -3 || fwd - e.halfW > d.reach || Math.abs(e.y - h.y) > (d.laneTol || TOL)) continue;
         a.hit.add(e);
         this.heroHitEnemy(h, a, e);
       }
@@ -391,7 +442,49 @@
       this.hitstop = Math.max(this.hitstop, d.hitstop + (guardBroke ? 5 : 0) + (heroic ? 1 : 0));
       this.shake = Math.max(this.shake, d.shake * (guardBroke ? 1.4 : 1));
       this.combo++; this.comboT = CB.comboTimeout; this.stats.maxCombo = Math.max(this.stats.maxCombo, this.combo);
-      this.addMeter(a.counter ? CB.meterOnHit.counter : d.meter || CB.meterOnHit.light);
+      this.addMeter((a.counter ? CB.meterOnHit.counter : d.meter || CB.meterOnHit.light) * (this.weapon.meterMul || 1));
+      if (a.kind === 'heavy') h.lastHeavyHit = this.frame;
+      this.weaponHitFx(h, e, d, cx, cy);
+    }
+
+    weaponHitFx(h, e, d, cx, cy) {
+      const w = this.weapon;
+      if (w.hitFx === 'shock') this.fx.push({ kind: 'ring', x: e.x, y: e.y - 6, r0: 2, r1: d.kb >= 6 ? 30 : 18, t: 0, life: 12, col: w.fxColor, col2: w.fxColor2, sy: 0.45 });
+      else if (w.hitFx === 'flurry') { this.spark(cx, cy, 5, w.fxColor2, 3.2, 10); this.spark(cx, cy, 3, P.white, 3.6, 8); }
+      else if (w.hitFx === 'sweep') { this.dust(e.x, e.y, 5, h.face); this.spark(cx, cy, 4, w.fxColor2, 2.6, 12); }
+    }
+
+    // ---- weapon switching ---------------------------------------------------------
+    handleWeaponSwitch(h) {
+      if (h.swapCd > 0) h.swapCd--;
+      if (h.state === 'hurt' || h.state === 'roll' || h.state === 'dead' || h.state === 'heroicStart') return;
+      const ids = C.weaponOrder;
+      let target = null, key = null;
+      for (let i = 0; i < ids.length; i++) if (In.buffered('w' + (i + 1), BUF)) { target = ids[i]; key = 'w' + (i + 1); }
+      if (!target && In.buffered('cycle', BUF)) {
+        key = 'cycle';
+        const cur = ids.indexOf(this.weapon.id);
+        for (let k = 1; k <= ids.length; k++) { const id = ids[(cur + k) % ids.length]; if (this.isUnlocked(id)) { target = id; break; } }
+      }
+      if (!target) return;
+      if (target === this.weapon.id) { In.consume(key); return; }
+      if (!this.isUnlocked(target)) { In.consume(key); this.popup(h.x, h.y - 46, 'LOCKED', P.red, 1); Au.play('locked'); return; }
+      if (h.swapCd > 0) return;
+      if (h.state === 'attack' && h.atk && h.atk.t < h.atk.def.startup + h.atk.def.active) return;   // swap cancels recovery only
+      In.consume(key);
+      this.weapon = C.weapons[target];
+      h.swapCd = C.switchCooldown; h.comboStep = 0; h.comboTimer = 0; h.trail.length = 0; h.atk = null;
+      if (h.state === 'attack' || h.state === 'block') setS(h, 'idle');
+      this.swapT = 14;
+      Au.play('switchWeapon');
+      this.spark(h.x + h.face * 6, h.y - 24, 6, this.weapon.fxColor, 2, 10);
+      if (this.frame - h.lastHeavyHit <= C.switchStrike.window) {            // SWITCH-STRIKE
+        h.lastHeavyHit = -999;
+        this.startAttack(h, 'switch', 0);
+        this.popup(h.x, h.y - 52, 'SWITCH-STRIKE!', P.heroic, 1);
+        this.hitstop = Math.max(this.hitstop, 4); this.flashT = 4; this.flashCol = P.heroic;
+        Au.play('switchStrike');
+      } else this.popup(h.x, h.y - 46, this.weapon.name, P.sandLight, 1);
     }
 
     // generic damage (hero attacks, spikes, ring)
@@ -423,7 +516,7 @@
       }
       if (e.state === 'stun') { e.vx = 0; e.push = h.face * 0.8; return; }        // already helpless
       if (d.finisher || d.kb >= 4 || o.counter || (o.heroic && d.kb >= 3)) {      // knockdown
-        e.state = 'knocked'; e.t = 0; e.z = 0.1; e.vz = 2.7; e.vx = h.face * (d.kb + 0.8); e.landed = false; e.hitDone = true;
+        e.state = 'knocked'; e.t = 0; e.z = Math.max(e.z, 0.1); e.vz = d.juggle ? 3.1 : 2.7; e.vx = h.face * (d.kb + 0.8); e.landed = false; e.hitDone = true;
       } else { setS(e, 'hurt'); e.vx = h.face * d.kb * 0.7; }
     }
 
@@ -445,7 +538,8 @@
 
     spawnSlash(h, a) {
       const d = a.def;
-      this.fx.push({ kind: 'arc', owner: h, face: h.face, a0: d.arc[0], a1: d.arc[1], r: Math.min(d.reach * 0.82, 30), t: 0, life: 9, heroic: h.heroic.active, heavy: !!d.twoHand || d.dmg >= 15 });
+      const w = this.weapon, sw = a.kind === 'switch';
+      this.fx.push({ kind: 'arc', owner: h, face: h.face, a0: d.arc[0], a1: d.arc[1], r: Math.min(d.reach * 0.82, 46), t: 0, life: w.style === 'dual' ? 6 : 9, heroic: h.heroic.active, heavy: !!d.twoHand || d.dmg >= 15, col: sw ? P.heroic : w.fxColor, col2: sw ? P.fireLight : w.fxColor2 });
     }
 
     // ---- hero defence --------------------------------------------------
@@ -632,6 +726,14 @@
       if (Math.abs(target - this.cam) < 0.05) this.cam = target;
     }
 
+    grantUnlock() {
+      const id = this.stage.unlock;
+      this.newUnlock = null;
+      if (id && !this.save.unlocked.includes(id)) { this.save.unlocked.push(id); this.newUnlock = id; setTimeout(() => Au.play('unlock'), 900); }
+      if (!this.save.cleared.includes(this.stage.id)) this.save.cleared.push(this.stage.id);
+      this.writeSave();
+    }
+
     computeRank() {
       const r = this.stage.rank, s = this.stats, t = s.time / 60;
       const pts = (v, [g, sl], lowerBetter) => lowerBetter ? (v <= g ? 2 : v <= sl ? 1 : 0) : (v >= g ? 2 : v >= sl ? 1 : 0);
@@ -737,12 +839,12 @@
       }
     }
 
-    pixelArc(ctx, cx, cy, r, aA, aB, face, col, th) {
+    pixelArc(ctx, cx, cy, r, aA, aB, face, col, th, sy = 1) {
       const steps = Math.max(6, Math.ceil(Math.abs(aB - aA) / 4));
       ctx.fillStyle = col;
       for (let i = 0; i <= steps; i++) {
         const a = (aA + (aB - aA) * (i / steps)) * Math.PI / 180;
-        ctx.fillRect(Math.round(cx + face * Math.cos(a) * r), Math.round(cy + Math.sin(a) * r), th, th);
+        ctx.fillRect(Math.round(cx + face * Math.cos(a) * r), Math.round(cy + Math.sin(a) * r * sy), th, th);
       }
     }
 
@@ -764,15 +866,15 @@
           const head = f.a0 + (f.a1 - f.a0) * clamp(k * 2.2, 0, 1);
           const tail = f.a0 + (f.a1 - f.a0) * clamp((k - 0.15) * 1.5, 0, 1);
           ctx.globalAlpha = 1 - k * 0.8;
-          const col = f.heroic ? P.heroic : P.white;
+          const col = f.heroic ? P.heroic : (f.col || P.white);
           this.pixelArc(ctx, cx, cy, f.r, tail, head, f.face, col, f.heavy ? 3 : 2);
-          this.pixelArc(ctx, cx, cy, f.r - 3, tail, head, f.face, f.heroic ? P.fireLight : P.turqLight, 1);
+          this.pixelArc(ctx, cx, cy, f.r - 3, tail, head, f.face, f.heroic ? P.fireLight : (f.col2 || P.turqLight), 1);
           ctx.globalAlpha = 1;
         } else if (f.kind === 'ring') {
           const r = f.r0 + (f.r1 - f.r0) * Math.sqrt(k);
           ctx.globalAlpha = 1 - k;
-          this.pixelArc(ctx, f.x - cam, f.y, r, 0, 360, 1, P.heroic, 2);
-          this.pixelArc(ctx, f.x - cam, f.y, r - 3, 0, 360, 1, P.white, 1);
+          this.pixelArc(ctx, f.x - cam, f.y, r, 0, 360, 1, f.col || P.heroic, 2, f.sy);
+          this.pixelArc(ctx, f.x - cam, f.y, r - 3, 0, 360, 1, f.col2 || P.white, 1, f.sy);
           ctx.globalAlpha = 1;
         }
       }
@@ -806,7 +908,8 @@
       R(ctx, 'rgba(255,255,255,0.3)', 18, 16, mw, 2);
       if (full && !act) Font.draw(ctx, 'E: HEROIC!', 110, 17, { color: (this.clock >> 3) % 2 ? P.heroic : P.white });
       else if (act) Font.draw(ctx, 'HEROIC MODE', 110, 17, { color: P.heroic });
-      Font.draw(ctx, this.weapon.name, 6, 27, { color: P.steelLight });
+      Font.draw(ctx, this.weapon.name, 6, 27, { color: this.swapT > 0 && (this.swapT >> 1) % 2 ? P.white : P.steelLight });
+      this.drawWeaponBar(ctx);
       // score + combo
       Font.draw(ctx, 'SCORE ' + pad(this.stats.score, 6), W - 6, 6, { color: P.white, align: 'right' });
       if (this.combo >= 2) {
@@ -817,8 +920,8 @@
       // hint
       if (this.hint.t > 0 && this.scene === 'play' && this.introT <= 0) {
         const tw = Font.width(this.hint.text) + 8, a = clamp(this.hint.t / 20, 0, 1);
-        ctx.globalAlpha = 0.8 * a; R(ctx, P.ink, Math.round(W / 2 - tw / 2), 36, tw, 11); ctx.globalAlpha = a;
-        Font.draw(ctx, this.hint.text, W / 2, 39, { color: P.sandLight, align: 'center', shadow: null });
+        ctx.globalAlpha = 0.8 * a; R(ctx, P.ink, Math.round(W / 2 - tw / 2), 52, tw, 11); ctx.globalAlpha = a;
+        Font.draw(ctx, this.hint.text, W / 2, 55, { color: P.sandLight, align: 'center', shadow: null });
         ctx.globalAlpha = 1;
       }
       // GO arrow
@@ -826,8 +929,22 @@
         Font.draw(ctx, 'GO >', W - 10, 70, { color: P.heroic, scale: 2, align: 'right' });
       // legend strip
       ctx.globalAlpha = 0.85; R(ctx, P.ink, 0, 171, W, 9); ctx.globalAlpha = 1;
-      Font.draw(ctx, 'A/D MOVE  W/S LANE  J/Z LIGHT  K/X HEAVY  L/C BLOCK  SHIFT/SPC ROLL  E HEROIC', W / 2, 174, { color: '#d8c8a0', align: 'center', shadow: null });
+      Font.draw(ctx, 'WASD MOVE  J LIGHT  K HEAVY  L BLOCK  SPACE ROLL  E HEROIC  1-4/Q WEAPON', W / 2, 174, { color: '#d8c8a0', align: 'center', shadow: null });
       Font.draw(ctx, Au.isMuted() ? 'MUTE' : 'M', W - 3, 174, { color: Au.isMuted() ? P.red : '#8a7a5a', align: 'right', shadow: null });
+    }
+
+    drawWeaponBar(ctx) {
+      const ids = C.weaponOrder;
+      for (let i = 0; i < ids.length; i++) {
+        const w = C.weapons[ids[i]], open = this.isUnlocked(ids[i]), on = this.weapon.id === ids[i];
+        const x = 6 + i * 20, y = 34;
+        R(ctx, on ? P.gold : P.ink, x - 1, y - 1, 20, 15);
+        R(ctx, on ? '#4a3a1a' : open ? '#243038' : '#17131a', x, y, 18, 13);
+        if (on && this.swapT > 0) { ctx.globalAlpha = this.swapT / 14; R(ctx, P.white, x, y, 18, 13); ctx.globalAlpha = 1; }
+        Font.draw(ctx, String(i + 1), x + 2, y + 2, { color: on ? P.heroic : open ? P.sandLight : '#5a5058', shadow: null });
+        if (open) Spr.weaponIcon(ctx, x + 12, y + 7, w, on);
+        else { R(ctx, '#6a6068', x + 9, y + 6, 6, 5); R(ctx, '#6a6068', x + 10, y + 3, 1, 3); R(ctx, '#6a6068', x + 13, y + 3, 1, 3); R(ctx, '#6a6068', x + 10, y + 3, 4, 1); R(ctx, P.ink, x + 11, y + 8, 2, 2); }
+      }
     }
 
     drawIntro(ctx) {
@@ -863,22 +980,39 @@
     }
 
     drawClear(ctx) {
-      this.drawPanel(ctx, 26, 156);
-      const s = this.stats, r = this.rank, t = r.time;
-      Font.draw(ctx, 'MISSION COMPLETE', W / 2, 34, { color: P.heroic, scale: 2, align: 'center' });
-      Font.draw(ctx, 'STAGE ' + this.stage.id + ' - ' + this.stage.name, W / 2, 52, { color: P.turqLight, align: 'center' });
-      const row = (label, val, y) => { Font.draw(ctx, label, 76, y, { color: P.sandLight }); Font.draw(ctx, val, 180, y, { color: P.white, align: 'right' }); };
-      row('CLEAR TIME', Math.floor(t / 60) + ':' + pad(Math.floor(t % 60), 2), 70);
-      row('MAX COMBO', String(s.maxCombo), 82);
-      row('DAMAGE TAKEN', String(s.damage), 94);
-      row('ENEMIES', String(s.kills), 106);
-      row('SCORE', String(s.score), 118);
-      this.drawMedal(ctx, 224, 90, r.medal);
-      Font.draw(ctx, r.medal, 224, 104, { color: P.white, align: 'center' });
-      R(ctx, P.turqDark, 60, 129, 200, 1);
-      Font.draw(ctx, 'WEAPON UNLOCK: ' + this.stage.unlock, W / 2, 134, { color: P.heroic, align: 'center' });
-      Font.draw(ctx, '(AVAILABLE IN THE NEXT BUILD)', W / 2, 143, { color: '#8a7a5a', align: 'center' });
-      if (this.endT > 50 && (this.clock >> 4) % 2 === 0) Font.draw(ctx, 'ENTER: REPLAY     ESC: TITLE', W / 2, 162, { color: P.white, align: 'center' });
+      this.drawPanel(ctx, 6, 174);
+      const s = this.stats, r = this.rank, t = r.time, B = CLEAR_BTN;
+      Font.draw(ctx, 'MISSION COMPLETE', W / 2, 13, { color: P.heroic, scale: 2, align: 'center' });
+      Font.draw(ctx, 'STAGE ' + this.stage.id + ' - ' + this.stage.name, W / 2, 30, { color: P.turqLight, align: 'center' });
+      // left: results
+      R(ctx, P.turqDark, 58, 41, 100, 75); R(ctx, '#121015', 59, 42, 98, 73);
+      const row = (label, val, y) => { Font.draw(ctx, label, 63, y, { color: P.sandLight }); Font.draw(ctx, val, 152, y, { color: P.white, align: 'right' }); };
+      row('TIME', Math.floor(t / 60) + ':' + pad(Math.floor(t % 60), 2), 46);
+      row('MAX COMBO', String(s.maxCombo), 56);
+      row('DAMAGE', String(s.damage), 66);
+      row('SCORE', String(s.score), 76);
+      this.drawMedal(ctx, 78, 98, r.medal);
+      Font.draw(ctx, r.medal, 96, 96, { color: P.white });
+      // right: weapon card
+      const w = C.weapons[this.stage.unlock], fresh = !!this.newUnlock;
+      R(ctx, fresh ? P.gold : P.turqDark, 164, 41, 100, 75); R(ctx, '#121015', 165, 42, 98, 73);
+      Font.draw(ctx, fresh ? 'WEAPON UNLOCKED!' : 'WEAPON OWNED', 214, 45, { color: fresh && (this.clock >> 3) % 2 ? P.white : P.heroic, align: 'center' });
+      Spr.weaponIcon(ctx, 178, 66, w, true, 2);
+      Font.draw(ctx, w.name, 192, 59, { color: P.white });
+      const stat = (label, n, y) => {
+        Font.draw(ctx, label, 170, y, { color: P.sandLight, shadow: null });
+        for (let i = 0; i < 5; i++) R(ctx, i < n ? P.heroic : '#3a3238', 212 + i * 9, y, 7, 4);
+      };
+      stat('DAMAGE', w.card.dmg, 77); stat('REACH', w.card.reach, 87); stat('SPEED', w.card.speed, 97); stat('BREAK', w.card.brk, 107);
+      Font.draw(ctx, 'TIP: ' + w.tip, W / 2, 122, { color: P.turqLight, align: 'center', shadow: null });
+      Font.draw(ctx, 'KEYS 1-4 OR Q SWITCH WEAPONS - SWAP RIGHT AFTER A K HIT FOR A SWITCH-STRIKE', W / 2, 131, { color: '#8a7a5a', align: 'center', shadow: null });
+      const more = this.stageIndex + 1 < C.stages.length;
+      if (this.endT > 50) {
+        const pulse = (this.clock >> 4) % 2 === 0;
+        R(ctx, P.gold, B.x - 1, B.y - 1, B.w + 2, B.h + 2); R(ctx, pulse ? P.turqDark : '#0f4b4a', B.x, B.y, B.w, B.h);
+        Font.draw(ctx, more ? 'NEXT STAGE >' : 'REPLAY STAGE >', B.x + B.w / 2, B.y + 4, { color: P.white, align: 'center' });
+        Font.draw(ctx, (more ? '' : 'MORE STAGES COMING - ') + 'ENTER / CLICK     ESC: TITLE', W / 2, 162, { color: '#8a7a5a', align: 'center', shadow: null });
+      }
     }
 
     drawOver(ctx) {
@@ -900,10 +1034,10 @@
       const fake = { state: 'idle', face: 1, heroic: { active: false }, capeTrail: 1.5, flash: 0, invul: 0, t: 0, atk: null };
       Spr.shadow(ctx, 54, 150, 14);
       ctx.save(); ctx.scale(3, 3); Spr.drawHero(ctx, 54 / 3, 150 / 3, fake, this.clock, this.weapon); ctx.restore();
-      const lines = ['J/Z  LIGHT COMBO (3 HITS)', 'K/X  HEAVY - BREAKS GUARDS', 'L/C  BLOCK - TAP TO PARRY', 'SHIFT/SPACE  ROLL', 'E  HEROIC MODE   M  MUTE'];
-      lines.forEach((l, i) => Font.draw(ctx, l, 120, 76 + i * 10, { color: i % 2 ? P.sandLight : P.white }));
+      const lines = ['J/Z  LIGHT COMBO (3 HITS)', 'K/X  HEAVY - BREAKS GUARDS', 'L/C  BLOCK - TAP TO PARRY', 'SHIFT/SPACE  ROLL', '1-4 / Q  SWITCH WEAPON', 'E  HEROIC MODE   M  MUTE'];
+      lines.forEach((l, i) => Font.draw(ctx, l, 120, 72 + i * 9, { color: i % 2 ? P.sandLight : P.white }));
       if ((this.clock >> 5) % 2 === 0) Font.draw(ctx, 'PRESS ENTER', W / 2 + 50, 140, { color: P.heroic, scale: 2, align: 'center' });
-      Font.draw(ctx, 'STAGE 1 PROTOTYPE', W / 2 + 50, 158, { color: P.sandLight, align: 'center' });
+      Font.draw(ctx, this.resetMsg > 0 ? 'PROGRESS RESET' : this.resetArm > 0 ? 'PRESS R AGAIN TO RESET SAVE' : 'ARSENAL ' + this.save.unlocked.length + '/' + C.weaponOrder.length + '   R: RESET SAVE', W / 2 + 50, 158, { color: this.resetArm > 0 ? P.red : P.sandLight, align: 'center' });
     }
 
     drawDebug(ctx) {

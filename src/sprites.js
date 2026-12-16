@@ -71,7 +71,7 @@ PB.Sprites = (() => {
         p.sword = weapon.rest + Math.sin(p.step) * 6; break;
       case 'attack': {
         const a = h.atk, d = a.def;
-        p.sword = attackAngle(a, weapon.rest); p.twoHand = !!d.twoHand;
+        p.sword = attackAngle(a, weapon.rest); p.twoHand = !!(d.twoHand || weapon.twoHand);
         p.lean = a.t < d.startup ? -1 : 2; p.stance = a.t >= d.startup ? 1 : 0;
         p.crouch = d.twoHand ? 2 : 0; break; }
       case 'block': p.sword = -82; p.arm = -28; p.crouch = 1; p.lean = -1; break;
@@ -99,10 +99,54 @@ PB.Sprites = (() => {
     return { x: (g.hx + Math.cos(th) * weapon.length) * h.face, y: g.hy + Math.sin(th) * weapon.length };
   }
 
+  // Each weapon style has its own silhouette. (hx,hy) is the grip; th0 the arm angle.
   function drawBlade(c, g, p, weapon, clock) {
-    const L = weapon.length, th0 = rad(p.sword);
-    if (p.glow) { c.globalAlpha = 0.35; for (let i = 3; i <= L; i += 2) { const th = th0 + rad(-14) * Math.pow(i / L, 1.5); R(c, P.heroic, g.hx + Math.cos(th) * i - 2, g.hy + Math.sin(th) * i - 2, 5, 5); } c.globalAlpha = 1; }
-    for (let i = 0; i <= L; i++) {
+    const L = weapon.length, th0 = rad(p.sword), st = weapon.style;
+    const at = (i, th) => ({ x: g.hx + Math.cos(th) * i, y: g.hy + Math.sin(th) * i });
+    if (p.glow) {
+      c.globalAlpha = 0.35;
+      for (let i = 3; i <= L + 3; i += 2) { const q = at(i, th0 + rad(-14) * Math.pow(i / L, 1.5)); R(c, P.heroic, q.x - 2, q.y - 2, 5, 5); }
+      c.globalAlpha = 1;
+    }
+    if (st === 'mace') {                                   // wooden haft + bronze flanged head
+      for (let i = 0; i <= L - 3; i++) { const q = at(i, th0); R(c, i < 3 ? P.belt : '#7a5a35', q.x, q.y, 2, 2); }
+      const h = at(L, th0);
+      R(c, '#7a4f1d', h.x - 3, h.y - 3, 7, 7); R(c, '#c58a3a', h.x - 3, h.y - 3, 6, 6); R(c, '#f0c060', h.x - 2, h.y - 2, 2, 2);
+      R(c, '#7a4f1d', h.x - 1, h.y - 5, 3, 1); R(c, '#7a4f1d', h.x - 1, h.y + 4, 3, 1); R(c, '#7a4f1d', h.x + 4, h.y - 1, 1, 3); R(c, '#7a4f1d', h.x - 4, h.y - 1, 1, 3);
+      return;
+    }
+    if (st === 'halberd') {                                // long shaft, crescent axe blade, spear tip
+      for (let i = 0; i <= L - 8; i++) { const q = at(i - 5, th0); R(c, i < 2 ? P.belt : '#6b4a2b', q.x, q.y, 2, 2); }
+      const nx = -Math.sin(th0), ny = Math.cos(th0);
+      for (let i = L - 9; i <= L - 1; i++) {
+        const q = at(i, th0), wd = i < L - 5 ? 5 : Math.max(1, L - i - 1) + 1, k = Math.abs(i - (L - 6));
+        const bw = Math.max(2, 5 - k);
+        for (let j = 1; j <= bw; j++) R(c, j === bw ? P.steelLight : P.steel, q.x + nx * j, q.y + ny * j, 2, 2);
+        R(c, P.steelLight, q.x, q.y, 2, 2);
+      }
+      const tip = at(L + 3, th0); R(c, '#ffffff', tip.x, tip.y, 2, 2); R(c, P.steelLight, at(L, th0).x, at(L, th0).y, 2, 2);
+      R(c, P.gold, at(L - 10, th0).x, at(L - 10, th0).y, 3, 2);
+      return;
+    }
+    const drawKhanjar = (gx, gy, th, len) => {            // short curved dagger
+      for (let i = 0; i <= len; i++) {
+        const t2 = th + rad(-10) * Math.pow(i / len, 1.5), px = gx + Math.cos(t2) * i, py = gy + Math.sin(t2) * i;
+        if (i < 2) { R(c, P.belt, px, py, 2, 2); continue; }
+        if (i === 2) R(c, P.gold, px - 1, py - 1, 4, 3);
+        R(c, P.steelLight, px, py, 2, 2); if (i % 2 === 0) R(c, '#ffffff', px, py, 1, 1);
+      }
+    };
+    if (st === 'dual') {
+      drawKhanjar(g.hx, g.hy, th0, L);
+      // off-hand dagger mirrors the main one with its own swing phase
+      const sx = -3 + (p.lean || 0), sy = -25 + p.bob + p.crouch;
+      const alt = p.sword === weapon.rest ? weapon.rest + 40 : p.sword + 55;
+      const bx = sx + Math.cos(rad(alt)) * 6, by = sy + Math.sin(rad(alt)) * 6;
+      line(c, P.steel, sx, sy, bx, by, 2);
+      drawKhanjar(bx, by, rad(alt) - rad(10), L - 1);
+      return;
+    }
+    for (let i = 0; i <= L; i++) {                         // scimitar
       const th = th0 + rad(-14) * Math.pow(i / L, 1.5);
       const px = g.hx + Math.cos(th) * i, py = g.hy + Math.sin(th) * i;
       if (i < 3) { R(c, P.belt, px, py, 2, 2); continue; }
@@ -111,6 +155,27 @@ PB.Sprites = (() => {
       if (i % 2 === 0) R(c, '#ffffff', px, py, 1, 1);
       if (i > L - 3) R(c, P.steel, px + 1, py + 1, 1, 1);
     }
+  }
+
+  /** tiny pixel icon for the HUD weapon bar / unlock card (cx,cy = centre; k = scale) */
+  function weaponIcon(ctx, cx, cy, weapon, bright, k = 1) {
+    const q = (x, y, w, h, col) => R(ctx, col, cx + x * k, cy + y * k, w * k, h * k);
+    const dim = bright ? 1 : 0.75;
+    ctx.globalAlpha = dim;
+    if (weapon.style === 'mace') {
+      for (let i = 0; i < 6; i++) q(-3 + i, 3 - i, 1, 1, '#7a5a35');
+      q(0, -5, 4, 4, '#c58a3a'); q(1, -4, 2, 2, '#f0c060');
+    } else if (weapon.style === 'dual') {
+      for (let i = 0; i < 6; i++) { q(-4 + i, 3 - i, 1, 1, P.steelLight); q(-1 + i, 4 - i, 1, 1, P.steel); }
+      q(-4, 3, 2, 1, P.gold); q(-1, 4, 2, 1, P.gold);
+    } else if (weapon.style === 'halberd') {
+      for (let i = 0; i < 9; i++) q(-4 + i, 4 - i, 1, 1, '#8a6a43');
+      q(2, -5, 3, 3, P.steelLight); q(3, -6, 2, 1, '#ffffff'); q(1, -3, 2, 1, P.steel); q(4, -3, 1, 2, P.steel);
+    } else {
+      for (let i = 0; i < 7; i++) q(-4 + i, 3 - i, 1, 1, P.steelLight);
+      q(2, -4, 2, 1, P.steelLight); q(3, -5, 1, 1, '#ffffff'); q(-5, 3, 3, 1, P.gold); q(-4, 4, 1, 1, P.belt);
+    }
+    ctx.globalAlpha = 1;
   }
 
   function drawHeroBody(c, h, clock, weapon) {
@@ -285,5 +350,5 @@ PB.Sprites = (() => {
     blit(ctx, sx, sy, e.face, flash, c => drawEnemyBody(c, e, clock));
   }
 
-  return { drawHero, drawEnemy, shadow, heroPose, heroTip, line, R };
+  return { drawHero, drawEnemy, shadow, heroPose, heroTip, line, R, weaponIcon };
 })();

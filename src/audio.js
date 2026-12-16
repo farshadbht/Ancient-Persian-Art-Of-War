@@ -49,8 +49,12 @@ PB.Audio = (() => {
   }
 
   const SFX = {
-    swingLight()  { noise({ dur: 0.09, vol: 0.18, freq: 3200, sweep: 1200, q: 1.2 }); },
-    swingHeavy()  { noise({ dur: 0.2, vol: 0.28, freq: 1600, sweep: 380, q: 0.9 }); tone({ type: 'sawtooth', f0: 120, f1: 55, dur: 0.18, vol: 0.12 }); },
+    swingLight(w = 0.4) { noise({ dur: 0.07 + w * 0.08, vol: 0.16 + w * 0.08, freq: 4200 - w * 2600, sweep: 1500 - w * 900, q: 1.2 }); if (w > 0.6) tone({ type: 'sawtooth', f0: 150 - w * 40, f1: 70, dur: 0.12, vol: 0.1 }); },
+    swingHeavy(w = 0.5) { noise({ dur: 0.14 + w * 0.12, vol: 0.24 + w * 0.08, freq: 2000 - w * 900, sweep: 500 - w * 180, q: 0.9 }); tone({ type: 'sawtooth', f0: 150 - w * 50, f1: 55 - w * 15, dur: 0.14 + w * 0.08, vol: 0.12 }); },
+    switchWeapon() { tone({ type: 'square', f0: 520, f1: 780, dur: 0.05, vol: 0.12 }); noise({ dur: 0.05, vol: 0.12, freq: 5000, kind: 'highpass', delay: 0.03 }); },
+    switchStrike() { tone({ type: 'sawtooth', f0: 900, f1: 200, dur: 0.18, vol: 0.2 }); noise({ dur: 0.18, vol: 0.28, freq: 3500, sweep: 500 }); },
+    unlock() { [523, 659, 784, 1047, 1319].forEach((f, i) => tone({ type: 'triangle', f0: f, dur: 0.14, vol: 0.18, delay: i * 0.07 })); },
+    locked() { tone({ type: 'square', f0: 140, f1: 110, dur: 0.1, vol: 0.12 }); },
     hit()         { noise({ dur: 0.07, vol: 0.3, freq: 900, q: 0.7 }); tone({ f0: 220, f1: 90, dur: 0.07, vol: 0.2 }); },
     hitHeavy()    { noise({ dur: 0.16, vol: 0.4, freq: 600, q: 0.6 }); tone({ type: 'triangle', f0: 150, f1: 40, dur: 0.18, vol: 0.4 }); },
     clang()       { tone({ type: 'square', f0: 1700, f1: 1500, dur: 0.12, vol: 0.14 }); tone({ type: 'triangle', f0: 2650, f1: 2400, dur: 0.2, vol: 0.14 }); noise({ dur: 0.05, vol: 0.2, freq: 5000, kind: 'highpass' }); },
@@ -72,7 +76,7 @@ PB.Audio = (() => {
 
   return {
     unlock,
-    play(name) { if (!ctx) return; const f = SFX[name]; if (f) f(); },
+    play(name, arg) { if (!ctx) return; const f = SFX[name]; if (f) f(arg); },
     toggleMute() { muted = !muted; if (master) master.gain.value = muted ? 0 : 0.32; return muted; },
     isMuted: () => muted,
   };

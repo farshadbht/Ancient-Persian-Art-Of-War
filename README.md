@@ -1,4 +1,4 @@
-# Art of War: Ancient Persia (Stage 1 prototype)
+# Art of War: Ancient Persia (Stage 1 + 4-weapon arsenal)
 
 A retro 2003-mobile-style side-scrolling hack-and-slash set in Ancient Persia.
 Vanilla HTML5 Canvas + ES6 JavaScript + CSS. No frameworks, no CDNs, no build step.
@@ -17,7 +17,10 @@ Open `index.html` in a browser (works from `file://`), or serve the folder:
 | Block, tap just before impact to parry | L or C |
 | Roll (J out of a roll = dash cut) | Shift or Space |
 | Heroic Mode (meter full) | E |
+| Switch weapon / cycle unlocked | 1-4 / Q |
+| Dev: unlock all weapons (toggle) | U |
 | Pause / Mute / Debug boxes | P or Esc / M / ` |
+| Title screen: reset save (press twice) | R |
 
 ## Layout
 - `src/config.js` all data and tuning (weapons, enemies, stages, traps, palette). No logic.
@@ -27,6 +30,18 @@ Open `index.html` in a browser (works from `file://`), or serve the folder:
 - `src/game.js` fixed-timestep loop, combat, enemy AI, traps, HUD, screens
 - `assets/character-reference.jpeg` the hero design reference the sprite palette was taken from
 
+## Weapons
+| # | Weapon | Unlock | Feel |
+|---|---|---|---|
+| 1 | Persian Scimitar | start | balanced 3-hit combo, snappy parry counter |
+| 2 | Bronze War-Mace | clear Stage 1 | slow, huge hit-stop and knockback, every hit shatters a shield |
+| 3 | Twin Khanjars | (Stage 2, planned) | 5-hit flurry, short reach, fast Heroic gain, long dash-cut |
+| 4 | Satrap Halberd | (Stage 3, planned) | long reach, wide sweeps hit the whole lane |
+
+Switching cancels recovery frames. Swap within about half a second of landing a heavy (K) hit for a
+**Switch-Strike**: a gap-closing, guard-breaking slash that can juggle a knocked-down enemy.
+Unlocks and cleared stages are saved in `localStorage` (`pb_save_v1`). Press **U** to try every weapon now.
+
 ## Status
-Stage 1 (Sunken Courtyard) only: Scimitar, Sand Skirmishers, Shield-Guards, rhythmic floor spikes.
-Planned next: 4-weapon arsenal, five stages, Vizier boss, save data (see the production guide).
+Stage 1 (Sunken Courtyard) is playable with all four weapons available through unlocks or the U key.
+Planned next: five stages with the Vizier boss, weapon unlocks driven by real stage clears, stage select (see the production guide).

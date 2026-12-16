@@ -7,6 +7,8 @@ PB.Input = (() => {
     block: ['KeyL', 'KeyC'],     roll: ['ShiftLeft', 'ShiftRight', 'Space'],
     heroic: ['KeyE'],            pause: ['KeyP', 'Escape'],
     confirm: ['Enter'],          mute: ['KeyM'], debug: ['Backquote'],
+    w1: ['Digit1', 'Numpad1'], w2: ['Digit2', 'Numpad2'], w3: ['Digit3', 'Numpad3'], w4: ['Digit4', 'Numpad4'],
+    cycle: ['KeyQ'], unlock: ['KeyU'], reset: ['KeyR'],
   };
   const codeToAction = {};
   Object.keys(MAP).forEach(a => MAP[a].forEach(c => { codeToAction[c] = a; }));

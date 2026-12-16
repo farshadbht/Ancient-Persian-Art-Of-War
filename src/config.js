@@ -64,7 +64,10 @@ PB.CONFIG = (() => {
     // counter  : move unlocked by a parry, dashCut : light pressed out of a roll.
     weapons: {
       scimitar: {
-        id: 'scimitar', name: 'Persian Scimitar', length: 17, rest: 32,
+        id: 'scimitar', name: 'Persian Scimitar', style: 'curved', length: 17, rest: 32, weight: 0.45,
+        fxColor: '#ffffff', fxColor2: '#6fd6cf',
+        card: { dmg: 3, reach: 3, speed: 4, brk: 2 },
+        tip: 'BALANCED. PARRY THEN J FOR A GUARD-BREAKING COUNTER.',
         light: [
           { startup: 4, active: 3, recovery: 9,  dmg: 8,  reach: 28, kb: 1.6, hitstop: 3, shake: 1.2, lunge: 0.9, arc: [-105, 25],  meter: 5 },
           { startup: 3, active: 3, recovery: 9,  dmg: 9,  reach: 30, kb: 1.8, hitstop: 3, shake: 1.4, lunge: 1.0, arc: [50, -70],   meter: 5 },
@@ -74,7 +77,57 @@ PB.CONFIG = (() => {
         counter: { startup: 3,  active: 4, recovery: 12, dmg: 16, reach: 36, kb: 4.2, hitstop: 8, shake: 4, lunge: 2.6, arc: [-60, 40],  meter: 12, shieldBreak: true },
         dashCut: { startup: 3,  active: 5, recovery: 12, dmg: 13, reach: 40, kb: 3.4, hitstop: 5, shake: 2.5, lunge: 3.6, arc: [-25, 15], meter: 6 },
       },
+      // Heavy wind-up, big hit-stop, every hit shatters a shield, huge knockback.
+      mace: {
+        id: 'mace', name: 'Bronze War-Mace', style: 'mace', length: 13, rest: 42, weight: 0.85, twoHandHeavy: true,
+        fxColor: '#ffd25a', fxColor2: '#f08a2a', hitFx: 'shock',
+        card: { dmg: 5, reach: 2, speed: 1, brk: 5 },
+        tip: 'ANY HIT SHATTERS A SHIELD. SLOW - ROLL OUT OF TROUBLE.',
+        light: [
+          { startup: 9,  active: 3, recovery: 13, dmg: 14, reach: 25, kb: 3.4, hitstop: 7,  shake: 3.0, lunge: 0.8, arc: [-100, 40],  meter: 6, shieldBreak: true },
+          { startup: 12, active: 4, recovery: 24, dmg: 22, reach: 27, kb: 6.2, hitstop: 11, shake: 5.0, lunge: 1.2, arc: [-150, 70], meter: 8, shieldBreak: true, finisher: true },
+        ],
+        heavy:   { startup: 26, active: 5, recovery: 26, dmg: 40, reach: 29, kb: 8.0, hitstop: 14, shake: 8, lunge: 1.4, arc: [-165, 75], meter: 10, shieldBreak: true, twoHand: true },
+        counter: { startup: 5,  active: 4, recovery: 15, dmg: 24, reach: 30, kb: 6.4, hitstop: 12, shake: 6, lunge: 2.2, arc: [-80, 50],  meter: 14, shieldBreak: true },
+        dashCut: { startup: 6,  active: 5, recovery: 16, dmg: 18, reach: 32, kb: 5.0, hitstop: 8,  shake: 4, lunge: 3.0, arc: [-60, 30], meter: 7, shieldBreak: true },
+      },
+      // Five-hit flurry, short reach, fast Heroic gain, lightning dash-strike.
+      khanjars: {
+        id: 'khanjars', name: 'Twin Khanjars', style: 'dual', length: 10, rest: 28, weight: 0.1, meterMul: 1.5,
+        fxColor: '#d5d9de', fxColor2: '#c8402f', hitFx: 'flurry',
+        card: { dmg: 2, reach: 1, speed: 5, brk: 1 },
+        tip: 'MASH J FOR 5 HITS. FILLS HEROIC FAST. DASH-CUT IS A LONG LUNGE.',
+        light: [
+          { startup: 2, active: 2, recovery: 5, dmg: 4, reach: 20, kb: 0.9, hitstop: 2, shake: 0.6, lunge: 0.7, arc: [-60, 20],  meter: 4 },
+          { startup: 2, active: 2, recovery: 5, dmg: 4, reach: 20, kb: 0.9, hitstop: 2, shake: 0.6, lunge: 0.7, arc: [40, -50],  meter: 4 },
+          { startup: 2, active: 2, recovery: 5, dmg: 5, reach: 21, kb: 1.0, hitstop: 2, shake: 0.8, lunge: 0.8, arc: [-80, 30],  meter: 4 },
+          { startup: 2, active: 2, recovery: 6, dmg: 5, reach: 21, kb: 1.0, hitstop: 3, shake: 0.9, lunge: 0.8, arc: [30, -60],  meter: 5 },
+          { startup: 3, active: 3, recovery: 15, dmg: 11, reach: 24, kb: 4.0, hitstop: 6, shake: 2.6, lunge: 1.8, arc: [-130, 50], meter: 8, finisher: true },
+        ],
+        heavy:   { startup: 12, active: 4, recovery: 15, dmg: 20, reach: 26, kb: 4.4, hitstop: 7, shake: 3.5, lunge: 1.8, arc: [-110, 60], meter: 10, shieldBreak: true },
+        counter: { startup: 2,  active: 4, recovery: 9,  dmg: 14, reach: 26, kb: 3.6, hitstop: 7, shake: 3,   lunge: 2.8, arc: [-60, 30],  meter: 16, shieldBreak: true },
+        dashCut: { startup: 1,  active: 6, recovery: 9,  dmg: 12, reach: 52, kb: 3.0, hitstop: 4, shake: 2,   lunge: 5.4, arc: [-15, 10],  meter: 10 },
+      },
+      // Long reach, wide sweeping arc, crowd control, big knockback.
+      halberd: {
+        id: 'halberd', name: 'Satrap Halberd', style: 'halberd', length: 27, rest: -38, weight: 0.7, twoHand: true,
+        fxColor: '#c9e8f0', fxColor2: '#2aa3a0', hitFx: 'sweep',
+        card: { dmg: 3, reach: 5, speed: 2, brk: 3 },
+        tip: 'WIDE SWEEPS HIT EVERYONE IN THE LANE. KEEP YOUR DISTANCE.',
+        light: [
+          { startup: 8,  active: 4, recovery: 12, dmg: 10, reach: 46, laneTol: 17, kb: 3.6, hitstop: 4, shake: 2.2, lunge: 0.6, arc: [-120, 55], meter: 5 },
+          { startup: 8,  active: 4, recovery: 12, dmg: 10, reach: 46, laneTol: 17, kb: 3.6, hitstop: 4, shake: 2.2, lunge: 0.6, arc: [60, -105], meter: 5 },
+          { startup: 11, active: 5, recovery: 22, dmg: 18, reach: 50, laneTol: 19, kb: 6.0, hitstop: 7, shake: 4,   lunge: 1.0, arc: [-170, 85], meter: 8, finisher: true },
+        ],
+        heavy:   { startup: 20, active: 6, recovery: 24, dmg: 28, reach: 52, laneTol: 19, kb: 6.8, hitstop: 10, shake: 6, lunge: 1.2, arc: [-175, 90], meter: 10, shieldBreak: true, twoHand: true },
+        counter: { startup: 4,  active: 5, recovery: 14, dmg: 18, reach: 50, laneTol: 18, kb: 5.6, hitstop: 8,  shake: 4, lunge: 1.6, arc: [-100, 50], meter: 14, shieldBreak: true },
+        dashCut: { startup: 4,  active: 5, recovery: 14, dmg: 14, reach: 54, laneTol: 15, kb: 4.0, hitstop: 5,  shake: 3, lunge: 3.0, arc: [-30, 20],  meter: 7 },
+      },
     },
+    weaponOrder: ['scimitar', 'mace', 'khanjars', 'halberd'],
+    // Switch-Strike: swap weapons within `window` frames of landing a Fierce (heavy) hit.
+    switchStrike: { juggle: true, window: 36, startup: 2, active: 5, recovery: 10, dmg: 15, reach: 66, kb: 4.2, hitstop: 7, shake: 4, lunge: 5.0, arc: [-70, 40], meter: 12, shieldBreak: true },
+    switchCooldown: 8,
 
     // ---- ENEMIES --------------------------------------------------------
     enemies: {
@@ -99,7 +152,7 @@ PB.CONFIG = (() => {
     stages: [
       {
         id: 1, name: 'SUNKEN COURTYARD', sub: 'GATE AND GUARD BASICS', length: 1840,
-        unlock: 'BRONZE WAR-MACE',
+        unlock: 'mace',
         waves: [
           { at: 100,  hint: 'J: LIGHT COMBO - TAP 3 TIMES', spawns: [
             { type: 'skirmisher', side: 'right', delay: 0,  y: 140 },
