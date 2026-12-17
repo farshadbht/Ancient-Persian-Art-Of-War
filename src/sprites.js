@@ -9,9 +9,9 @@ PB.Sprites = (() => {
   const rad = d => d * Math.PI / 180;
 
   const BUF = document.createElement('canvas');
-  BUF.width = BUF.height = 96;
+  BUF.width = BUF.height = 128;
   const bctx = BUF.getContext('2d');
-  const AX = 48, AY = 76;
+  const AX = 64, AY = 104;
 
   const R = (c, col, x, y, w, h) => { c.fillStyle = col; c.fillRect(Math.round(x), Math.round(y), w, h); };
   function line(c, col, x0, y0, x1, y1, s = 1) {
@@ -272,80 +272,208 @@ PB.Sprites = (() => {
   }
 
   // ------------------------------------------------------------- ENEMIES ---
+  const WEAPON_REST = { sword: 35, club: 42, bow: -4, spear: -52, censer: 40, blade: 30 };
+
   function enemyPose(e, clock) {
-    const d = e.def, a = d.attack;
-    const p = { step: 0, walk: false, sword: 35, lean: 0, crouch: 0, lying: false, bob: 0, stars: false };
+    const d = e.def, v = d.visual, a = e.atk || d.attack, rest = WEAPON_REST[v.weapon];
+    const p = { step: 0, walk: false, sword: rest, lean: 0, crouch: 0, lying: false, bob: 0, stars: false, pull: 0, thrust: 0, glow: false };
     const moving = Math.abs(e.vx) + Math.abs(e.vy) > 0.15;
+    const kind = a.kind;
     switch (e.state) {
       case 'enter': case 'approach':
         if (moving) { p.walk = true; p.step = clock * 0.2; p.bob = Math.floor(p.step / Math.PI) % 2; }
-        p.sword = 35 + Math.sin(clock * 0.2) * 5; break;
-      case 'telegraph': { const k = ease(clamp(e.t / a.startup, 0, 1)); p.sword = lerp(35, -118, k); p.lean = -2; break; }
-      case 'attack': { const k = clamp(e.t / a.active, 0, 1); p.sword = lerp(-118, 62, k); p.lean = 2; break; }
-      case 'recover': p.sword = lerp(62, 35, ease(clamp(e.t / a.recovery, 0, 1))); p.lean = 1; break;
+        if (v.weapon !== 'bow') p.sword = rest + Math.sin(clock * 0.2) * 5;
+        break;
+      case 'telegraph': {
+        const k = ease(clamp(e.t / a.startup, 0, 1));
+        if (v.weapon === 'bow') { p.pull = k; p.lean = -1; }
+        else if (v.weapon === 'spear') { p.sword = -6; p.pull = k; p.lean = -2; }
+        else if (kind === 'slam') { p.sword = lerp(rest, -128, k); p.lean = -1; p.crouch = k > 0.5 ? 0 : 1; }
+        else if (kind === 'dash') { p.sword = lerp(rest, 165, k); p.lean = -3; p.crouch = 1; p.glow = true; }
+        else if (kind === 'wave' || kind === 'summon') { p.sword = lerp(rest, -112, k); p.lean = -1; p.glow = true; }
+        else { p.sword = lerp(rest, -118, k); p.lean = -2; }
+        break; }
+      case 'attack': {
+        const k = clamp(e.t / Math.max(1, a.active), 0, 1);
+        if (v.weapon === 'bow') { p.pull = 0; p.lean = 1; }
+        else if (v.weapon === 'spear') { p.sword = -6; p.thrust = 1; p.lean = 3; }
+        else if (kind === 'slam') { p.sword = lerp(-128, 70, k); p.lean = 3; p.crouch = 1; }
+        else if (kind === 'dash') { p.sword = -6; p.lean = 4; p.glow = true; }
+        else if (kind === 'wave' || kind === 'summon') { p.sword = lerp(-112, 40, k); p.lean = 2; p.glow = true; }
+        else { p.sword = lerp(-118, 62, k); p.lean = 2; }
+        break; }
+      case 'recover': { const k = ease(clamp(e.t / Math.max(1, a.recovery), 0, 1)); p.sword = lerp(kind === 'slam' ? 70 : 62, rest, k); p.lean = 1; if (v.weapon === 'spear') { p.sword = -6; p.thrust = 1 - k; } break; }
       case 'hurt': p.lean = -2; p.sword = 70; break;
       case 'stun': p.lean = -1; p.crouch = 1; p.sword = 80; p.stars = true; break;
       case 'getup': p.crouch = 2; break;
+      case 'evade': p.lean = -3; p.crouch = 1; p.sword = 20; break;
+      case 'phaseShift': p.sword = -112; p.glow = true; p.lean = -1; break;
       case 'knocked': case 'dead': p.lying = true; break;
     }
     return p;
   }
 
   function drawEnemyBody(c, e, clock) {
-    const d = e.def, pal = d.palette, guard = e.type === 'guard', p = enemyPose(e, clock);
+    const d = e.def, v = d.visual, pal = d.palette, p = enemyPose(e, clock), sc = v.scale || 1;
+    if (sc !== 1) c.scale(sc, sc);
+    const robe = v.body === 'robe', heavy = v.body === 'heavy', armorBody = v.body === 'armor';
     if (p.lying) {
-      const air = e.z > 1;
-      R(c, guard ? pal.armor : pal.cloth, air ? -8 : -12, air ? -10 : -7, 18, 7);
-      R(c, pal.clothDark, air ? -8 : -12, air ? -4 : -2, 18, 2);
-      R(c, pal.skin, 6, air ? -12 : -9, 4, 4); R(c, guard ? pal.armorLight : (pal.wrap || pal.cloth), 5, air ? -14 : -11, 5, 3);
+      const air = e.z > 1, body = armorBody ? pal.armor : pal.cloth;
+      R(c, body, air ? -8 : -12, air ? -10 : -7, 18, 7); R(c, pal.clothDark, air ? -8 : -12, air ? -4 : -2, 18, 2);
+      R(c, pal.skin, 6, air ? -12 : -9, 4, 4); R(c, armorBody ? pal.armorLight : (pal.wrap || pal.cloth), 5, air ? -14 : -11, 5, 3);
       return;
     }
-    const ox = p.lean, oy = p.bob + p.crouch;
-    // legs
-    let lb = -3, lf = 2;
-    if (p.walk) { const s = Math.sin(p.step); lb = -1 - Math.round(s * 3); lf = 1 + Math.round(s * 3); }
-    const leg = x => { R(c, pal.clothDark, x, -13, 3, 10); R(c, guard ? pal.armor : pal.cloth, x, -13, 3, 6); R(c, P.boot, x, -3, 5, 3); };
-    leg(lb);
-    // torso
-    if (guard) {
-      R(c, pal.armor, -5 + ox, -26 + oy, 10, 12); R(c, pal.armorLight, -4 + ox, -25 + oy, 2, 8); R(c, P.turq, -5 + ox, -17 + oy, 10, 2);
-      R(c, pal.clothDark, -5 + ox, -15 + oy, 10, 4);
-    } else {
-      R(c, pal.cloth, -4 + ox, -25 + oy, 8, 11); R(c, pal.clothDark, -4 + ox, -25 + oy, 2, 11);
-      R(c, pal.sash, -4 + ox, -16 + oy, 8, 2); R(c, pal.sash, -6 + ox + (Math.sin(clock * 0.2) > 0 ? 0 : -1), -14 + oy, 2, 5);
+    const tw = v.tw || 8, th = v.th || 11, hw = Math.floor(tw / 2);
+    const ox = p.lean, oy = p.bob + p.crouch, top = -14 - th + oy;
+
+    // aura / glow for casters
+    if (d.boss || p.glow) {
+      const ph2 = e.phase === 2, col = ph2 ? '#ff5a5a' : pal.glow || P.heroic, pulse = 0.5 + 0.5 * Math.sin(clock * 0.2);
+      for (let dy = -50; dy <= 2; dy++) {
+        const k = (dy + 24) / 26, w2 = Math.floor((d.boss ? 13 : 9) * Math.sqrt(Math.max(0, 1 - k * k)));
+        if (w2 < 1) continue;
+        c.globalAlpha = (d.boss ? 0.12 : 0.1) + 0.07 * pulse + (ph2 ? 0.05 : 0); R(c, col, -w2 - 1, dy, w2 * 2 + 2, 1);
+      }
+      c.globalAlpha = 1;
     }
-    leg(lf);
-    // head
-    if (guard) {
-      R(c, pal.skin, 0 + ox, -31 + oy, 4, 4); R(c, P.ink, 3 + ox, -30 + oy, 1, 1);
-      R(c, pal.armor, -4 + ox, -36 + oy, 9, 6); R(c, pal.armorLight, -3 + ox, -36 + oy, 4, 1); R(c, pal.armor, -4 + ox, -30 + oy, 3, 4);
-      R(c, pal.plume, -1 + ox, -40 + oy, 3, 4); R(c, pal.plume, -3 + ox, -38 + oy, 2, 2);
+
+    // ---- lower body ----
+    if (robe) {
+      for (let r = 0; r < 14; r++) {
+        const y = -14 + r + Math.round(oy * (1 - r / 14)), sway = Math.sin(clock * 0.1 + r * 0.4) * (0.4 + r * 0.06) + (p.walk ? Math.sin(p.step) * (r * 0.15) : 0);
+        const w1 = 5 + Math.floor(r * 0.45);
+        R(c, r > 11 ? pal.clothDark : pal.cloth, Math.round(-w1 + ox * (1 - r / 14) + sway), y, w1 * 2 - 1, 1);
+        if (r % 4 === 0) R(c, pal.clothDark, Math.round(-w1 + 2 + sway), y, 1, 1);
+      }
+      if (d.boss) R(c, pal.sash, -5, -3, 10, 1);
     } else {
-      R(c, pal.skin, -2 + ox, -31 + oy, 5, 5); R(c, pal.wrap, -3 + ox, -34 + oy, 7, 4); R(c, pal.sash, -3 + ox, -31 + oy, 7, 1);
-      R(c, pal.wrap, -2 + ox, -28 + oy, 5, 2); R(c, P.white, 1 + ox, -30 + oy, 2, 1); R(c, P.ink, 2 + ox, -30 + oy, 1, 1);
+      let lb = -3, lf = 2;
+      if (p.walk) { const s = Math.sin(p.step); lb = -1 - Math.round(s * 3); lf = 1 + Math.round(s * 3); }
+      const lw = heavy ? 4 : 3;
+      const leg = x => { R(c, pal.clothDark, x, -13, lw, 10); R(c, armorBody ? pal.armor : pal.cloth, x, -13, lw, 6); R(c, P.boot, x, -3, lw + 2, 3); };
+      leg(lb - (heavy ? 1 : 0));
+      // (front leg drawn after the torso, below)
+      e._lf = lf;
     }
-    // shield (guard) -- held in front of the body
-    if (guard && e.shield) {
-      const sc = { x: 6 + ox, y: -19 + oy }, flash = e.shieldFlash > 0;
-      const disc = (r, col) => { for (let dy = -r; dy <= r; dy++) { const hw = Math.floor(Math.sqrt(r * r - dy * dy + 0.5)); R(c, col, sc.x - hw, sc.y + dy, hw * 2 + 1, 1); } };
+
+    // ---- torso ----
+    if (robe) {
+      R(c, pal.cloth, -hw + ox, top, tw, th); R(c, pal.clothDark, -hw + ox, top, 2, th); R(c, pal.sash, -hw + ox, -17 + oy, tw, 2);
+      R(c, pal.clothDark, -hw - 1 + ox, top - 1, tw + 2, 3);
+      if (!d.boss) R(c, P.gold, ox, top + 3, 2, 2);
+    } else if (armorBody) {
+      R(c, pal.armor, -hw - 1 + ox, top, tw + 2, th); R(c, pal.armorLight, -hw + ox, top + 1, 2, th - 4);
+      R(c, v.band || P.turq, -hw - 1 + ox, -17 + oy, tw + 2, 2); R(c, pal.clothDark, -hw - 1 + ox, -15 + oy, tw + 2, 4);
+    } else if (heavy) {
+      R(c, pal.skin, -hw + ox, top, tw, th); R(c, pal.cloth, -hw + ox, top + 3, tw, th - 3); R(c, pal.clothDark, -hw + ox, top + 3, 2, th - 3);
+      R(c, pal.sash, -hw + ox, -16 + oy, tw, 2);                             // belt
+      R(c, pal.sash, -hw + 1 + ox, top + 3, 1, 6); R(c, pal.sash, hw - 2 + ox, top + 3, 1, 6);   // straps
+      if (e.armored) {
+        R(c, pal.armor, -hw - 2 + ox, top - 1, 5, 5); R(c, pal.armor, hw - 3 + ox, top - 1, 5, 5);       // pauldrons
+        R(c, pal.armorLight, -hw - 2 + ox, top - 1, 5, 1); R(c, pal.armorLight, hw - 3 + ox, top - 1, 5, 1);
+        R(c, pal.armor, -hw + 1 + ox, top + 3, tw - 2, th - 6); R(c, pal.armorLight, -hw + 2 + ox, top + 4, 2, th - 9);   // breastplate
+      } else {
+        R(c, pal.clothDark, -hw + ox + 2, top + 5, 1, 3); R(c, pal.clothDark, ox + 1, top + 7, 1, 2);            // scars where plate broke
+      }
+    } else {
+      R(c, pal.cloth, -hw + ox, top, tw, th); R(c, pal.clothDark, -hw + ox, top, 2, th);
+      R(c, pal.sash, -hw + ox, -16 + oy, tw, 2); R(c, pal.sash, -hw - 2 + ox + (Math.sin(clock * 0.2) > 0 ? 0 : -1), -14 + oy, 2, 5);
+    }
+    if (!robe) {
+      const lw = heavy ? 4 : 3, x = e._lf - (heavy ? 0 : 0);
+      R(c, pal.clothDark, x, -13, lw, 10); R(c, armorBody ? pal.armor : pal.cloth, x, -13, lw, 6); R(c, P.boot, x, -3, lw + 2, 3);
+    }
+
+    // ---- head ----
+    const hy = top + oy * 0, hx = ox;
+    switch (v.head) {
+      case 'turban':
+        R(c, pal.skin, -2 + hx, hy - 6, 5, 5); R(c, pal.wrap, -3 + hx, hy - 9, 7, 4); R(c, pal.sash, -3 + hx, hy - 6, 7, 1);
+        R(c, pal.wrap, -2 + hx, hy - 3, 5, 2); R(c, P.white, 1 + hx, hy - 5, 2, 1); R(c, P.ink, 2 + hx, hy - 5, 1, 1); break;
+      case 'helm':
+        R(c, pal.skin, 0 + hx, hy - 6, 4, 4); R(c, P.ink, 3 + hx, hy - 5, 1, 1);
+        R(c, pal.armor, -4 + hx, hy - 11, 9, 6); R(c, pal.armorLight, -3 + hx, hy - 11, 4, 1); R(c, pal.armor, -4 + hx, hy - 5, 3, 4);
+        R(c, pal.plume, -1 + hx, hy - 15, 3, 4); R(c, pal.plume, -3 + hx, hy - 13, 2, 2); break;
+      case 'mask':
+        R(c, pal.wrap, -3 + hx, hy - 9, 7, 8); R(c, pal.skin, 0 + hx, hy - 6, 4, 2); R(c, P.white, 2 + hx, hy - 6, 2, 1); R(c, P.ink, 3 + hx, hy - 6, 1, 1);
+        R(c, pal.cloth, -3 + hx, hy - 9, 7, 2); R(c, pal.sash, -3 + hx, hy - 7, 7, 1); R(c, pal.cloth, -6 + hx, hy - 6, 3, 2); break;
+      case 'golden':
+        R(c, pal.skin, 1 + hx, hy - 6, 3, 3); R(c, P.ink, 3 + hx, hy - 5, 1, 1);
+        R(c, pal.armor, -4 + hx, hy - 11, 9, 7); R(c, pal.armorLight, -3 + hx, hy - 11, 5, 1); R(c, pal.armor, 1 + hx, hy - 4, 4, 3);
+        R(c, pal.plume, -2 + hx, hy - 16, 3, 5); R(c, pal.plume, 0 + hx, hy - 18, 2, 3); break;
+      case 'bald':
+        R(c, pal.skin, -3 + hx, hy - 9, 8, 8); R(c, pal.skin, -4 + hx, hy - 6, 1, 2); R(c, pal.wrap, -3 + hx, hy - 4, 8, 3);       // beard
+        R(c, pal.sash, -3 + hx, hy - 8, 8, 1); R(c, P.white, 2 + hx, hy - 6, 2, 1); R(c, P.ink, 3 + hx, hy - 6, 1, 1); break;
+      case 'hood':
+        R(c, pal.clothDark, -4 + hx, hy - 11, 9, 11); R(c, pal.cloth, -3 + hx, hy - 12, 7, 3); R(c, pal.wrap, -1 + hx, hy - 9, 5, 6);
+        R(c, pal.glow, 1 + hx, hy - 7, 1, 1); R(c, pal.glow, 3 + hx, hy - 7, 1, 1); R(c, pal.skin, 0 + hx, hy - 3, 4, 3); R(c, '#cfcad6', 0 + hx, hy - 2, 4, 2);
+        R(c, pal.clothDark, -5 + hx, hy - 10, 1, 8); break;
+    }
+
+    // ---- shield (guard) ----
+    if (v.shield && e.shield) {
+      const sx0 = 6 + ox, sy0 = -19 + oy, flash = e.shieldFlash > 0;
+      const disc = (r, col) => { for (let dy = -r; dy <= r; dy++) { const w2 = Math.floor(Math.sqrt(r * r - dy * dy + 0.5)); R(c, col, sx0 - w2, sy0 + dy, w2 * 2 + 1, 1); } };
       disc(8, flash ? P.white : P.turqDark); disc(7, flash ? P.white : P.turq); disc(5, flash ? P.white : P.sandLight);
-      disc(3, P.turqDark); disc(2, P.gold); R(c, P.white, sc.x - 1, sc.y - 1, 1, 1);
+      disc(3, P.turqDark); disc(2, P.gold); R(c, P.white, sx0 - 1, sy0 - 1, 1, 1);
     }
-    // weapon arm
-    const armA = rad(p.sword), sx = 1 + ox, sy = -24 + oy;
-    const hx = sx + Math.cos(armA) * 6, hy = sy + Math.sin(armA) * 6;
-    line(c, guard ? pal.armor : pal.skin, sx, sy, hx, hy, 2);
+    // ---- boss guard barrier ----
+    if (d.boss && e.shield) {
+      const fl = (clock >> 1) % 2, col = e.shieldFlash > 0 ? P.white : pal.glow;
+      for (let y = -40; y < -2; y += 2) { const bx = 8 + Math.round(2.5 * Math.sin((y + 21) / 12)) + ox; c.globalAlpha = 0.55; R(c, col, bx, y + (fl ? 0 : 1), 2, 2); }
+      c.globalAlpha = 0.18; R(c, col, 8 + ox, -40, 4, 38); c.globalAlpha = 1;
+    }
+
+    // ---- weapon arm + weapon ----
+    const armA = rad(p.sword), sx = 1 + ox, sy = top + 2 + oy * 0;
+    const reachArm = v.weapon === 'bow' ? 6 : 6;
+    const hx2 = sx + Math.cos(armA) * reachArm, hy2 = sy + Math.sin(armA) * reachArm;
+    line(c, armorBody ? pal.armor : (heavy ? pal.skin : (robe ? pal.clothDark : pal.skin)), sx, sy, hx2, hy2, heavy ? 3 : 2);
     const L = d.weaponLen;
-    for (let i = 0; i <= L; i++) {
-      const th = armA + rad(-12) * Math.pow(i / L, 1.5);
-      R(c, i < 2 ? P.belt : pal.blade, hx + Math.cos(th) * i, hy + Math.sin(th) * i, 2, 2);
+    const dirx = Math.cos(armA), diry = Math.sin(armA);
+    switch (v.weapon) {
+      case 'club':
+        for (let i = 0; i <= L; i++) { const th2 = armA + rad(-8) * (i / L); R(c, i < 2 ? P.belt : pal.blade, hx2 + Math.cos(th2) * i, hy2 + Math.sin(th2) * i, 3, 3); }
+        { const ex = hx2 + Math.cos(armA - 0.14) * L, ey = hy2 + Math.sin(armA - 0.14) * L; R(c, '#8a8f94', ex - 2, ey - 2, 6, 6); R(c, '#c4ccd1', ex - 2, ey - 2, 2, 2); R(c, P.ink, ex, ey - 3, 1, 1); R(c, P.ink, ex + 4, ey, 1, 1); R(c, P.ink, ex, ey + 4, 1, 1); }
+        break;
+      case 'bow': {
+        const bx = hx2 + 2, by = hy2;
+        for (let i = -9; i <= 9; i++) R(c, pal.blade, bx + Math.round(3.4 * (1 - (i / 9) * (i / 9))), by + i, 1, 1);
+        const nx = bx - 1 - p.pull * 6, ny = by;
+        line(c, P.white, bx, by - 9, nx, ny, 1); line(c, P.white, nx, ny, bx, by + 9, 1);
+        if (p.pull > 0.05) { line(c, '#c9a96c', nx, ny, bx + 9, ny, 1); R(c, P.steelLight, bx + 9, ny - 1, 2, 3); R(c, pal.skin, nx - 1, ny - 1, 2, 2); }
+        if (e.state === 'attack' && e.t < 3) R(c, P.fireLight, bx + 5, by - 1, 4, 2);
+        break; }
+      case 'spear': {
+        const s0 = -9 - p.pull * 5 + p.thrust * 10;
+        for (let i = 0; i < L; i++) { const t2 = s0 + i; R(c, i > L - 6 ? P.steelLight : '#8a6a43', hx2 + dirx * t2, hy2 + diry * t2, 2, 2); }
+        const tip = s0 + L; R(c, '#ffffff', hx2 + dirx * tip, hy2 + diry * tip, 2, 2);
+        R(c, pal.plume, hx2 + dirx * (s0 + L - 7) - 1, hy2 + diry * (s0 + L - 7) + 1, 2, 3);
+        break; }
+      case 'censer': {
+        const n = 10;
+        for (let i = 2; i <= n; i += 2) { const t2 = armA + rad(-10) * (i / n); R(c, P.steel, hx2 + Math.cos(t2) * i, hy2 + Math.sin(t2) * i, 1, 1); }
+        const ex = hx2 + Math.cos(armA - 0.17) * (n + 2), ey = hy2 + Math.sin(armA - 0.17) * (n + 2);
+        R(c, pal.blade, ex - 3, ey - 3, 6, 6); R(c, '#a07d2c', ex - 3, ey + 2, 6, 1); R(c, P.ink, ex - 1, ey - 1, 2, 2);
+        const fl = Math.floor(clock / 3) % 3; R(c, P.fire, ex - 2, ey - 6 - fl, 4, 3 + fl); R(c, P.fireLight, ex - 1, ey - 7 - fl, 2, 3);
+        break; }
+      case 'blade':
+        for (let i = 0; i <= L; i++) {
+          const t2 = armA + rad(-12) * Math.pow(i / L, 1.5), px = hx2 + Math.cos(t2) * i, py = hy2 + Math.sin(t2) * i;
+          R(c, i < 3 ? P.belt : '#2a1f3a', px, py, 2, 2); if (i >= 3) R(c, pal.blade, px + 1, py - (i % 2), 1, 1);
+        }
+        if (p.glow) { c.globalAlpha = 0.4; for (let i = 4; i <= L; i += 3) R(c, pal.glow, hx2 + Math.cos(armA) * i - 2, hy2 + Math.sin(armA) * i - 2, 5, 5); c.globalAlpha = 1; }
+        break;
+      default:
+        for (let i = 0; i <= L; i++) { const th2 = armA + rad(-12) * Math.pow(i / L, 1.5); R(c, i < 2 ? P.belt : pal.blade, hx2 + Math.cos(th2) * i, hy2 + Math.sin(th2) * i, 2, 2); }
     }
-    if (p.stars) for (let i = 0; i < 3; i++) { const a = clock * 0.15 + i * 2.1; R(c, P.fireLight, Math.cos(a) * 6, -41 + Math.sin(a) * 2 + (guard ? -2 : 0), 2, 2); }
+    if (p.stars) for (let i = 0; i < 3; i++) { const a2 = clock * 0.15 + i * 2.1; R(c, P.fireLight, Math.cos(a2) * 6, top - 12 + Math.sin(a2) * 2, 2, 2); }
   }
 
   function drawEnemy(ctx, sx, sy, e, clock) {
     let flash = e.flash > 0 ? 0.8 : 0;
-    if (!flash && e.state === 'telegraph' && (e.t % 8) < 3) flash = 0.5;
+    const a = e.atk || e.def.attack;
+    if (!flash && e.state === 'telegraph' && (e.t % 8) < 3 && a.kind !== 'arrow') flash = 0.5;
     if (e.state === 'dead' && (e.t > 22) && (clock >> 1) % 2 === 0) return;
     blit(ctx, sx, sy, e.face, flash, c => drawEnemyBody(c, e, clock));
   }

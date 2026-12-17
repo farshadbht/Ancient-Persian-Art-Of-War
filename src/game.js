@@ -86,13 +86,17 @@
       this.enemies = []; this.particles = []; this.popups = []; this.fx = [];
       this.waves = this.stage.waves.map(w => ({ ...w, timer: 0, spawns: w.spawns.map(s => ({ ...s, done: false })) }));
       this.waveIdx = 0; this.activeWave = null;
-      this.plates = [];
-      this.stage.traps.forEach(t => t.cells.forEach(c => this.plates.push({ ...c, id: this.plates.length, state: 'down', prev: 'down', ph: 0, cycle: 0 })));
+      this.plates = []; this.arrowTraps = []; this.projectiles = []; this.blasts = [];
+      this.bossIntro = null;
+      this.stage.traps.forEach(t => {
+        if (t.kind === 'arrowfire') this.arrowTraps.push({ ...t, warn: 0 });
+        else t.cells.forEach(c => this.plates.push({ ...c, kind: t.kind, tm: C.hazards[t.kind], id: this.plates.length, state: 'down', prev: 'down', ph: 0, cycle: 0 }));
+      });
       this.stats = { time: 0, maxCombo: 0, damage: 0, kills: 0, score: 0 };
       this.combo = 0; this.comboT = 0;
       this.hitstop = 0; this.shake = 0; this.flashT = 0; this.flashCol = '#fff';
       this.introT = 170; this.clearT = 0; this.deadT = 0; this.endT = 0;
-      this.hint = { text: 'D: WALK RIGHT   W/S: MOVE IN THE LANE', t: 260 };
+      this.hint = { text: i === 0 ? 'D: WALK RIGHT   W/S: MOVE IN THE LANE' : 'MISSION ' + this.stage.id + ' - ' + this.stage.name, t: 260 };
       this.paused = false;
       if (!this.isUnlocked(this.weapon.id)) this.weapon = C.weapons.scimitar;
       this.newUnlock = null;
@@ -118,9 +122,13 @@
         type, def: d, x: side === 'left' ? atX - 14 : atX + W + 14, y,
         vx: 0, vy: 0, z: 0, vz: 0, push: 0, face: side === 'left' ? 1 : -1, halfW: d.halfW,
         hp: d.hp, maxHp: d.hp, state: 'enter', t: 0, cd: randi(25, 60), flash: 0, shieldFlash: 0,
-        shield: !!d.shield, stunT: 0, hitDone: false, barT: 0, landed: false, spk: {},
+        shield: !!d.shield || !!d.guardMax, stunT: 0, hitDone: false, barT: 0, landed: false, spk: {},
+        armored: !!d.armor, atk: null, phase: 1, guard: d.guardMax || 0, summonT: d.summonEvery || 0,
+        comboLeft: 0, comboQueue: [],
       };
+      if (d.boss) this.bossIntro = { t: 170, name: d.name };
       this.enemies.push(e);
+      return e;
     }
 
     // ============================================================ LOOP ======
@@ -189,10 +197,14 @@
       if (this.hint.t > 0) this.hint.t--;
 
       this.updatePlates();
+      this.updateArrowTraps();
       this.updateHero();
       this.updateWaves();
       for (const e of this.enemies) this.updateEnemy(e);
       this.separate();
+      this.updateProjectiles();
+      this.updateBlasts();
+      if (this.bossIntro && --this.bossIntro.t <= 0) this.bossIntro = null;
       this.enemies = this.enemies.filter(e => !(e.state === 'dead' && e.t > 46));
       this.updateCamera();
       this.updateFx();
@@ -204,15 +216,14 @@
 
     // ============================================================ TRAPS =====
     updatePlates() {
-      const S = C.spikes;
       for (const p of this.plates) {
-        const t = this.frame + p.off;
+        const S = p.tm, t = this.frame + p.off;
         p.ph = t % S.period; p.cycle = Math.floor(t / S.period);
         p.state = p.ph < S.safe ? 'down' : p.ph < S.safe + S.warn ? 'warn' : p.ph < S.safe + S.warn + S.up ? 'up' : 'down';
         if (p.state !== p.prev) {
           const near = p.x - this.cam > -20 && p.x - this.cam < W + 20;
           if (near && p.state === 'warn' && p.id % 2 === 0) Au.play('spikeWarn');
-          if (near && p.state === 'up') { Au.play('spikeUp'); this.dust(p.x + p.w / 2, (p.y0 + p.y1) / 2, 3, 0); }
+          if (near && p.state === 'up') { Au.play(p.kind === 'blades' ? 'bladeUp' : p.kind === 'embers' ? 'flame' : 'spikeUp'); this.dust(p.x + Math.min(p.w, 40) / 2, (p.y0 + p.y1) / 2, 3, 0); }
           p.prev = p.state;
         }
         if (p.state !== 'up') continue;
@@ -220,14 +231,108 @@
         const h = this.hero;
         if (h.state !== 'dead' && hit(h, h.halfW) && !(h.state === 'roll' && h.t >= HC.roll.iStart && h.t <= HC.roll.iEnd) && h.invul <= 0) {
           h.spk[p.id] = p.cycle;
-          this.hurtHero(HC.spikeDamage, h.x - h.face, 1.2);
+          this.hurtHero(S.damage, h.x - h.face, 1.2);
         }
         for (const e of this.enemies) {
           if (e.state === 'dead' || e.state === 'enter' || e.z > 3 || !hit(e, e.halfW)) continue;
           e.spk[p.id] = p.cycle;
-          this.damageEnemy(e, S.damage, { spike: true });
+          this.damageEnemy(e, S.enemyDamage, { spike: true });
         }
       }
+    }
+
+    // Wall-fired arrow volleys (Aqueduct): rhythmic, telegraphed along the lane.
+    updateArrowTraps() {
+      if (this.clearT > 0) return;
+      for (const t of this.arrowTraps) {
+        const ph = (this.frame + t.off) % t.period;
+        t.warn = ph >= t.period - 38 ? ph - (t.period - 38) + 1 : 0;
+        if (ph === 0 && this.frame > 60) {
+          const right = t.side === 'right';
+          this.projectiles.push({ x: right ? this.cam + W + 6 : this.cam - 6, y: t.y, vx: right ? -2.8 : 2.8, kind: 'arrow', owner: 'enemy', dmg: 9, kb: 2.4, t: 0, trap: true });
+          Au.play('arrow');
+        }
+      }
+    }
+
+    // ============================================================ PROJECTILES ==
+    updateProjectiles() {
+      const h = this.hero, cam = this.cam;
+      for (const p of this.projectiles) {
+        p.x += p.vx; p.t++;
+        if (p.x < cam - 40 || p.x > cam + W + 40 || p.t > 500) { p.dead = true; continue; }
+        if (p.owner === 'enemy') {
+          const hw = p.kind === 'wave' ? 8 : 7, hh = p.kind === 'wave' ? 16 : 9;
+          if (h.state !== 'dead' && this.clearT === 0 && Math.abs(p.x - h.x) <= hw && Math.abs(p.y - h.y) <= hh) this.projectileHitsHero(p);
+        } else {
+          for (const e of this.enemies) {
+            if (e.state === 'dead' || e.state === 'enter' || e.state === 'phaseShift' || e.state === 'evade') continue;
+            if (Math.abs(p.x - e.x) <= e.halfW + 3 && Math.abs(p.y - e.y) <= 10) { this.reflectedHit(p, e); break; }
+          }
+        }
+        if (this.frame % 2 === 0 && !p.dead) this.particles.push({ x: p.x - Math.sign(p.vx) * 4, y: p.y - 22, vx: 0, vy: 0, g: 0, life: 8, max: 8, c: p.kind === 'wave' ? P.heroic : (p.owner === 'hero' ? P.heroic : '#e6d7a8'), s: 1 });
+      }
+      this.projectiles = this.projectiles.filter(p => !p.dead);
+    }
+
+    projectileHitsHero(p) {
+      const h = this.hero;
+      if (h.invul > 0) return;                                                     // brief i-frames: it flies through
+      if (h.state === 'roll' && h.t >= HC.roll.iStart && h.t <= HC.roll.iEnd) return;   // dodged
+      const front = (p.x - h.x) * h.face > 0;
+      if (h.state === 'block' && front) {
+        if (p.kind === 'arrow' && h.blockT <= HC.parryWindow + 3 && !h.parryUsed) { this.deflect(p); return; }
+        const dmg = Math.max(1, Math.round(p.dmg * HC.blockDmgMul));
+        h.hp -= dmg; this.stats.damage += dmg; h.parryFlash = 6; h.vx = -h.face * p.kb * 0.4;
+        this.hitstop = Math.max(this.hitstop, 3); this.shake = Math.max(this.shake, 1.8);
+        this.spark(h.x + h.face * 8, h.y - 22, 8, P.white, 2.4, 12);
+        this.addMeter(CB.meterOnBlock); Au.play('block'); p.dead = true;
+        if (h.hp <= 0) this.killHero();
+        return;
+      }
+      p.dead = true;
+      this.hurtHero(p.dmg, p.x, p.kb);
+    }
+
+    deflect(p) {
+      const h = this.hero;
+      h.parryUsed = true; h.counterT = CB.counterWindow; h.parryFlash = 14;
+      this.addMeter(CB.meterOnParry);
+      this.hitstop = Math.max(this.hitstop, 8); this.shake = Math.max(this.shake, 3);
+      this.flashT = 3; this.flashCol = P.white;
+      this.spark(h.x + h.face * 8, h.y - 24, 14, P.white, 3.2, 14); this.spark(h.x + h.face * 8, h.y - 24, 6, P.heroic, 2.6, 14);
+      this.popup(h.x, h.y - 48, 'DEFLECT!', P.heroic, 1);
+      p.owner = 'hero'; p.vx = -p.vx * 1.5; p.dmg = 24; p.reflected = true; p.t = 0;
+      this.combo++; this.comboT = CB.comboTimeout; this.stats.maxCombo = Math.max(this.stats.maxCombo, this.combo);
+      Au.play('parry');
+    }
+
+    reflectedHit(p, e) {
+      const h = this.hero, front = (h.x - e.x) * e.face > 0;
+      p.dead = true;
+      if (e.shield && front) { e.shieldFlash = 6; this.spark(p.x, p.y - 22, 8, P.white, 2.4, 12); this.popup(e.x, e.y - 40, 'BLOCKED', P.steel, 1); Au.play('clang'); return; }
+      const dmg = e.armored ? Math.round(p.dmg * 0.4) : p.dmg;
+      this.damageEnemy(e, dmg, { from: h, def: { hitstop: 6, kb: 3.2 }, counter: !e.armored, cx: p.x, cy: p.y - 22 });
+      this.hitstop = Math.max(this.hitstop, 6); this.shake = Math.max(this.shake, 3);
+      this.popup(e.x, e.y - 50, 'REFLECTED!', P.heroic, 1);
+      if (e.def.boss) this.checkBossPhase(e);
+    }
+
+    // ============================================================ BLASTS =======
+    updateBlasts() {
+      const h = this.hero;
+      for (const b of this.blasts) {
+        b.t++;
+        if (b.t === b.delay) {
+          this.shake = Math.max(this.shake, 5); this.hitstop = Math.max(this.hitstop, 5);
+          this.fx.push({ kind: 'ring', x: b.x, y: b.y - 4, r0: 4, r1: b.radius + 6, t: 0, life: 14, col: P.fire, col2: P.fireLight, sy: 0.5 });
+          this.spark(b.x, b.y - 10, 22, P.fireLight, 3.4, 22); this.spark(b.x, b.y - 10, 10, P.red, 2.6, 18);
+          Au.play('blast');
+          if (h.state !== 'dead' && h.invul <= 0 && !(h.state === 'roll' && h.t >= HC.roll.iStart && h.t <= HC.roll.iEnd) && Math.abs(h.x - b.x) <= b.radius && Math.abs(h.y - b.y) <= TOL + 8) this.hurtHero(b.dmg, b.x, 4);
+          for (const e of this.enemies) if (e.state !== 'dead' && !e.def.boss && Math.abs(e.x - b.x) <= b.radius && Math.abs(e.y - b.y) <= TOL + 8) this.damageEnemy(e, b.dmg, { spike: true });
+        }
+      }
+      this.blasts = this.blasts.filter(b => b.t < b.delay + 8);
     }
 
     // ============================================================ HERO ======
