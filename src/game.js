@@ -242,7 +242,7 @@
       if (this.comboT > 0 && --this.comboT === 0) this.combo = 0;
 
       if (this.clearT > 0 && --this.clearT === 0) { this.scene = 'clear'; this.endT = 0; Au.play('clear'); this.rank = this.computeRank(); this.grantUnlock(); }
-      if (this.hero.state === 'dead' && ++this.deadT > 100) { this.scene = 'over'; this.endT = 0; }
+      if (this.hero.state === 'dead' && ++this.deadT > 100) { this.scene = 'over'; this.endT = 0; this.deaths = (this.deaths || 0) + 1; }
     }
 
     // ============================================================ TRAPS =====
@@ -687,7 +687,7 @@
     maybeDrop(e) {
       if (e.def.boss || this.pickups.length >= 2) return;
       const low = this.hero.hp < C.hero.maxHp * 0.4;
-      const chance = low ? 0.5 : e.def.armored || e.def.score >= 200 ? 0.22 : 0.08;
+      const chance = low ? 0.5 : e.def.armored || e.def.score >= 200 ? 0.28 : 0.12;
       if (Math.random() > chance) return;
       this.pickups.push({ x: e.x, y: clamp(e.y, 120, 162), t: 0, life: 900, heal: 22 });
       Au.play('drop');
@@ -1444,11 +1444,26 @@
     }
 
     drawOver(ctx) {
-      ctx.globalAlpha = Math.min(0.75, this.endT / 40); R(ctx, P.ink, 0, 0, W, H); ctx.globalAlpha = 1;
-      Font.draw(ctx, 'DEFEATED', W / 2, 54, { color: P.red, scale: 4, align: 'center' });
-      Font.draw(ctx, 'THE SANDS CLAIM ANOTHER WARRIOR', W / 2, 84, { color: P.sandLight, align: 'center' });
-      Font.draw(ctx, 'SCORE ' + this.stats.score + '   BEST COMBO ' + this.stats.maxCombo, W / 2, 98, { color: P.white, align: 'center' });
-      if (this.endT > 50 && (this.clock >> 4) % 2 === 0) Font.draw(ctx, 'ENTER: RETRY     ESC: STAGE SELECT', W / 2, 122, { color: P.heroic, align: 'center' });
+      ctx.globalAlpha = Math.min(0.78, this.endT / 40); R(ctx, P.ink, 0, 0, W, H); ctx.globalAlpha = 1;
+      if (this.endT < 12) return;
+      const st = this.stage, tips = [
+        'PRESS L JUST BEFORE A HIT LANDS TO PARRY - THEN COUNTER WITH K.',
+        'SPACE ROLLS THROUGH ATTACKS, TRAPS AND SLAMS.',
+        'ARMORED FOES SOAK LIGHT HITS - BREAK THEM WITH K OR THE MACE.',
+        'PICK UP POMEGRANATES TO RESTORE HEALTH.',
+        'FILL THE HEROIC METER, THEN PRESS E FOR A SURGE OF POWER.',
+        'SWAP WEAPONS RIGHT AFTER A K HIT FOR A SWITCH-STRIKE.',
+      ], tip = tips[(st.id + (this.deaths || 0)) % tips.length];
+      Font.draw(ctx, 'DEFEATED', W / 2, 40, { color: P.red, scale: 4, align: 'center' });
+      Font.draw(ctx, 'STAGE ' + st.id + ' - ' + st.name, W / 2, 70, { color: P.turqLight, align: 'center' });
+      Font.draw(ctx, 'THE SANDS CLAIM ANOTHER WARRIOR', W / 2, 82, { color: P.sandLight, align: 'center', shadow: null });
+      R(ctx, P.turqDark, 70, 96, 180, 24); R(ctx, '#121015', 71, 97, 178, 22);
+      Font.draw(ctx, 'SCORE ' + this.stats.score, 78, 101, { color: P.white });
+      Font.draw(ctx, 'FOES ' + this.stats.kills, 78, 110, { color: P.white, shadow: null });
+      Font.draw(ctx, 'BEST COMBO ' + this.stats.maxCombo, 242, 101, { color: P.heroic, align: 'right' });
+      Font.draw(ctx, 'DAMAGE ' + this.stats.damage, 242, 110, { color: P.sandLight, align: 'right', shadow: null });
+      Font.draw(ctx, 'TIP: ' + tip, W / 2, 128, { color: P.turqLight, align: 'center', shadow: null });
+      if (this.endT > 50 && (this.clock >> 4) % 2 === 0) Font.draw(ctx, 'ENTER: RETRY     ESC: STAGE SELECT', W / 2, 148, { color: P.heroic, align: 'center' });
     }
 
     drawSelect(ctx) {
