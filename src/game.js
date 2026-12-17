@@ -51,22 +51,28 @@
       if (!d || typeof d !== 'object') d = {};
       const unlocked = Array.isArray(d.unlocked) ? d.unlocked.filter(id => C.weapons[id]) : [];
       if (!unlocked.includes('scimitar')) unlocked.unshift('scimitar');
-      return { unlocked, cleared: Array.isArray(d.cleared) ? d.cleared : [] };
+      return { unlocked, cleared: Array.isArray(d.cleared) ? d.cleared : [], medals: (d.medals && typeof d.medals === 'object') ? d.medals : {} };
     }
     writeSave() { try { localStorage.setItem('pb_save_v1', JSON.stringify(this.save)); } catch (e) { /* storage blocked: play on */ } }
     isUnlocked(id) { return this.devUnlockAll || this.save.unlocked.includes(id); }
 
     onPointer(x, y) {
       const B = CLEAR_BTN;
-      if (this.scene === 'title') this.startStage(0);
+      if (this.scene === 'title') this.openSelect();
+      else if (this.scene === 'select') {
+        const i = Math.floor((y - 29) / 26);
+        if (i >= 0 && i < C.stages.length && x >= 20 && x <= 300) { if (i === this.selIdx && this.isStageUnlocked(i)) this.startStage(i); else { this.selIdx = i; Au.play('select'); } }
+      }
       else if (this.scene === 'clear' && this.endT > 50 && x >= B.x && x <= B.x + B.w && y >= B.y && y <= B.y + B.h) this.nextStage();
       else if (this.scene === 'over' && this.endT > 50) this.startStage(this.stageIndex);
     }
 
+    isStageUnlocked(i) { return i === 0 || this.devUnlockAll || this.save.cleared.includes(C.stages[i - 1].id); }
+
     nextStage() {
       if (this.newUnlock) this.weapon = C.weapons[this.newUnlock];          // equip the fresh reward
       const i = this.stageIndex + 1;
-      this.startStage(i < C.stages.length ? i : this.stageIndex);
+      if (i < C.stages.length) this.startStage(i); else { this.scene = 'select'; this.selIdx = this.stageIndex; In.consumeAll(); }
     }
 
     resize() {
@@ -159,21 +165,45 @@
       if (this.swapT > 0) this.swapT--;
       this.frozen = false;
       if (this.scene === 'title') this.updateTitle();
+      else if (this.scene === 'select') this.updateSelect();
       else if (this.scene === 'play') this.updatePlay();
       else this.updateEnd();
       if (!this.frozen) In.endTick();     // input buffer ages in sim frames, not during hit-stop/pause
     }
 
-    updateTitle() {
-      this.titleCam += 0.35;
+    handleReset() {
       if (this.resetArm > 0) this.resetArm--;
       if (In.buffered('reset', 0)) {
         In.consume('reset');
-        if (this.resetArm > 0) { this.save = { unlocked: ['scimitar'], cleared: [] }; this.weapon = C.weapons.scimitar; this.writeSave(); this.resetArm = 0; this.resetMsg = 90; Au.play('locked'); }
+        if (this.resetArm > 0) { this.save = { unlocked: ['scimitar'], cleared: [], medals: {} }; this.weapon = C.weapons.scimitar; this.writeSave(); this.resetArm = 0; this.resetMsg = 90; this.selIdx = 0; Au.play('locked'); }
         else { this.resetArm = 120; Au.play('select'); }
       }
       if (this.resetMsg > 0) this.resetMsg--;
-      if (In.buffered('confirm', 0) || In.buffered('light', 0) || In.buffered('roll', 0)) this.startStage(0);
+    }
+
+    openSelect() {
+      let best = 0; for (let i = 0; i < C.stages.length; i++) if (this.isStageUnlocked(i)) best = i;
+      this.selIdx = Math.min(best, (this.selIdx | 0) || best); this.selIdx = best;
+      this.scene = 'select'; In.consumeAll(); Au.play('select');
+    }
+
+    updateTitle() {
+      this.titleCam += 0.35;
+      this.handleReset();
+      if (In.buffered('confirm', 0) || In.buffered('light', 0) || In.buffered('roll', 0)) this.openSelect();
+    }
+
+    updateSelect() {
+      this.titleCam += 0.35;
+      this.handleReset();
+      const n = C.stages.length;
+      if (In.buffered('up', 0) || In.buffered('left', 0)) { In.consume('up'); In.consume('left'); this.selIdx = (this.selIdx + n - 1) % n; Au.play('select'); }
+      if (In.buffered('down', 0) || In.buffered('right', 0)) { In.consume('down'); In.consume('right'); this.selIdx = (this.selIdx + 1) % n; Au.play('select'); }
+      if (In.buffered('confirm', 0) || In.buffered('light', 0)) {
+        In.consume('confirm'); In.consume('light');
+        if (this.isStageUnlocked(this.selIdx)) this.startStage(this.selIdx); else Au.play('locked');
+      }
+      if (In.buffered('pause', 0)) { In.consume('pause'); this.scene = 'title'; }
     }
 
     updateEnd() {
@@ -181,13 +211,13 @@
       this.fadeParticles();
       if (this.endT > 50) {
         if (In.buffered('confirm', 0) || In.buffered('light', 0)) { if (this.scene === 'clear') this.nextStage(); else this.startStage(this.stageIndex); }
-        else if (In.buffered('pause', 0)) { In.consume('pause'); this.scene = 'title'; }
+        else if (In.buffered('pause', 0)) { In.consume('pause'); this.scene = 'select'; this.selIdx = Math.min(this.stageIndex + (this.scene === 'clear' ? 0 : 0), C.stages.length - 1); }
       }
     }
 
     updatePlay() {
       if (In.buffered('pause', 0)) { In.consume('pause'); this.paused = !this.paused; Au.play('select'); }
-      if (this.paused) { this.frozen = true; return; }
+      if (this.paused) { this.frozen = true; if (In.buffered('confirm', 0)) { In.consume('confirm'); this.paused = false; this.scene = 'select'; this.selIdx = this.stageIndex; } return; }
       this.shake *= 0.82; if (this.shake < 0.15) this.shake = 0;
       if (this.flashT > 0) this.flashT--;
       if (this.hitstop > 0) { this.hitstop--; this.frozen = true; return; }       // HIT-STOP: freeze the simulation
@@ -495,7 +525,7 @@
       this.fx.push({ kind: 'ring', x: h.x, y: h.y - 14, r0: 4, r1: 96, t: 0, life: 22 });
       this.spark(h.x, h.y - 20, 36, P.heroic, 3.2, 26);
       for (const e of this.enemies) {
-        if (e.state === 'dead' || e.state === 'enter' || Math.abs(e.x - h.x) > 100) continue;
+        if (e.state === 'dead' || e.state === 'enter' || e.def.boss || e.state === 'phaseShift' || Math.abs(e.x - h.x) > 100) continue;
         e.vx = sgn(e.x - h.x) * 4; e.state = 'hurt'; e.t = 0; e.flash = 6;
         e.hp -= 5; if (e.hp <= 0) this.killEnemy(e, {});
       }
@@ -515,7 +545,7 @@
     heroHitscan(h, a) {
       const d = a.def;
       for (const e of this.enemies) {
-        if (a.hit.has(e) || e.state === 'dead' || (e.state === 'knocked' && !d.juggle) || e.state === 'getup' || e.state === 'enter') continue;
+        if (a.hit.has(e) || e.state === 'dead' || (e.state === 'knocked' && !d.juggle) || e.state === 'getup' || e.state === 'enter' || e.state === 'evade' || e.state === 'phaseShift') continue;
         const fwd = (e.x - h.x) * h.face;
         if (fwd < -3 || fwd - e.halfW > d.reach || Math.abs(e.y - h.y) > (d.laneTol || TOL)) continue;
         a.hit.add(e);
@@ -529,7 +559,19 @@
       const breaks = !!d.shieldBreak;
       const cx = e.x - h.face * e.halfW * 0.5, cy = e.y - 20;
 
-      if (e.shield && front && e.state !== 'stun' && !breaks) {          // CLANG
+      let forceBreak = false;
+      if (e.def.boss && e.shield && front && e.state !== 'stun' && e.state !== 'phaseShift') {     // Vizier: guard METER
+        e.guard -= a.counter ? 70 : breaks ? 36 : 7; e.shieldFlash = 6; e.push = h.face * 0.6;
+        if (e.guard > 0) {
+          h.vx = -h.face * 1.2; a.blocked = true;
+          this.hitstop = Math.max(this.hitstop, breaks ? 6 : 3); this.shake = Math.max(this.shake, breaks ? 3 : 1.5);
+          this.spark(cx, cy, breaks ? 12 : 8, P.white, 2.8, 12); this.spark(cx, cy, 5, e.def.palette.glow, 2.2, 12);
+          this.popup(e.x, e.y - 52, 'GUARD ' + Math.max(0, Math.round(100 * e.guard / e.def.guardMax)) + '%', e.def.palette.glow, 1);
+          this.addMeter(breaks ? 3 : 1); Au.play('clang');
+          return;
+        }
+        e.guard = 0; forceBreak = true;
+      } else if (e.shield && front && e.state !== 'stun' && !breaks) {          // CLANG
         e.shieldFlash = 6; e.push = h.face * C.enemies.guard.shield.blockPush * 2;
         h.vx = -h.face * 1.4; a.blocked = true;
         this.hitstop = Math.max(this.hitstop, 3); this.shake = Math.max(this.shake, 1.5);
@@ -539,10 +581,23 @@
         Au.play('clang');
         return;
       }
+      if (e.armored && e.state !== 'stun' && !breaks) {                      // ARMOR soaks light hits, no flinch
+        const ad = Math.max(1, Math.round(d.dmg * 0.35 * (heroic ? C.heroic.dmgMul : 1)));
+        e.hp -= ad; e.flash = 4; e.barT = 120; e.push = h.face * 0.5;
+        this.hitstop = Math.max(this.hitstop, 3); this.shake = Math.max(this.shake, 1.2);
+        this.spark(cx, cy, 6, P.steelLight, 2.4, 10);
+        this.popup(e.x, e.y - e.def.height - 2, String(ad), P.steel, 1);
+        this.combo++; this.comboT = CB.comboTimeout; this.stats.maxCombo = Math.max(this.stats.maxCombo, this.combo);
+        this.addMeter(2); Au.play('clang');
+        if (e.hp <= 0) this.killEnemy(e, {});
+        return;
+      }
       let dmg = Math.round(d.dmg * (heroic ? C.heroic.dmgMul : 1) * (a.counter ? CB.counterMul : 1));
-      const guardBroke = !!(e.shield && front && breaks);          // also true on a parried (stunned) guard
-      if (guardBroke) { e.shield = false; dmg = Math.round(dmg * 0.5); }
-      this.damageEnemy(e, dmg, { from: h, def: d, counter: a.counter, guardBroke, heroic, cx, cy });
+      const armorBreak = e.armored && breaks;
+      const guardBroke = forceBreak || !!(e.shield && front && breaks) || armorBreak;     // also true on a parried (stunned) guard
+      if (guardBroke) { e.shield = false; e.armored = false; if (!forceBreak) dmg = Math.round(dmg * 0.5); }
+      else if (e.def.boss && e.state === 'stun') dmg = Math.round(dmg * 1.25);              // staggered Vizier takes extra
+      this.damageEnemy(e, dmg, { from: h, def: d, counter: a.counter, guardBroke, heroic, cx, cy, breakText: armorBreak ? 'ARMOR BREAK!' : 'GUARD BREAK!' });
 
       this.hitstop = Math.max(this.hitstop, d.hitstop + (guardBroke ? 5 : 0) + (heroic ? 1 : 0));
       this.shake = Math.max(this.shake, d.shake * (guardBroke ? 1.4 : 1));
@@ -550,6 +605,7 @@
       this.addMeter((a.counter ? CB.meterOnHit.counter : d.meter || CB.meterOnHit.light) * (this.weapon.meterMul || 1));
       if (a.kind === 'heavy') h.lastHeavyHit = this.frame;
       this.weaponHitFx(h, e, d, cx, cy);
+      if (e.def.boss) this.checkBossPhase(e);
     }
 
     weaponHitFx(h, e, d, cx, cy) {
@@ -602,7 +658,7 @@
         this.popup(e.x, e.y - 38, String(dmg), P.red, 1);
         Au.play('hit');
         if (e.hp <= 0) { this.killEnemy(e, { spike: true }); return; }
-        if (e.state !== 'stun') { setS(e, 'hurt'); e.vx = 0; }
+        if (e.state !== 'stun' && !e.def.boss && !e.armored) { setS(e, 'hurt'); e.vx = 0; }
         return;
       }
       this.popup(e.x, e.y - 40, o.counter ? 'COUNTER ' + dmg : String(dmg), o.counter || o.heroic ? P.heroic : P.white, 1);
@@ -613,13 +669,15 @@
       Au.play(heavy ? 'hitHeavy' : 'hit');
       if (e.hp <= 0) { this.killEnemy(e, o); return; }
       if (o.guardBroke) {
-        setS(e, 'stun'); e.stunT = C.enemies.guard.shield.breakStun; e.vx = 0; e.push = h.face * 2;
-        this.popup(e.x, e.y - 50, 'GUARD BREAK!', P.turqLight, 1);
+        setS(e, 'stun'); e.atk = null; e.comboQueue = []; e.comboLeft = 0; e.stunT = e.def.breakStun || C.enemies.guard.shield.breakStun; e.vx = 0; e.push = h.face * 2;
+        this.popup(e.x, e.y - 50, o.breakText || 'GUARD BREAK!', P.turqLight, 1);
         for (let i = 0; i < 12; i++) this.particles.push({ x: e.x + e.face * 5, y: e.y - 19 + rand(-5, 5), vx: rand(-2.5, 2.5) + h.face, vy: rand(-3, -0.5), g: 0.2, life: 34, max: 34, c: i % 2 ? P.turq : P.gold, s: 2 });
         Au.play('guardBreak');
         return;
       }
       if (e.state === 'stun') { e.vx = 0; e.push = h.face * 0.8; return; }        // already helpless
+      if (e.def.boss) { e.push = h.face * 0.5; return; }                             // the Vizier never flinches
+      if (e.armored) return;                                                         // armor: no flinch / knockdown
       if (d.finisher || d.kb >= 4 || o.counter || (o.heroic && d.kb >= 3)) {      // knockdown
         e.state = 'knocked'; e.t = 0; e.z = Math.max(e.z, 0.1); e.vz = d.juggle ? 3.1 : 2.7; e.vx = h.face * (d.kb + 0.8); e.landed = false; e.hitDone = true;
       } else { setS(e, 'hurt'); e.vx = h.face * d.kb * 0.7; }
@@ -639,6 +697,27 @@
       this.shake = Math.max(this.shake, lastOne ? 6 : 3);
       this.spark(e.x, e.y - 18, lastOne ? 24 : 12, P.sandLight, 3, 22);
       if (lastOne) { this.flashT = 6; this.flashCol = P.white; }
+      if (e.def.deathBlast) this.blasts.push({ x: e.x, y: e.y, t: 0, ...e.def.deathBlast });
+      if (e.def.boss) {
+        this.projectiles.length = 0;
+        for (const x of this.enemies) if (x !== e && x.state !== 'dead') { x.hp = 0; x.state = 'dead'; x.t = 0; x.z = 0.1; x.vz = 2.4; x.landed = false; x.vx = sgn(x.x - e.x) * 2; this.spark(x.x, x.y - 18, 10, P.sandLight, 2.5, 18); }
+        this.hitstop = Math.max(this.hitstop, 28); this.shake = Math.max(this.shake, 10); this.flashT = 14; this.flashCol = P.heroic;
+        this.spark(e.x, e.y - 22, 40, e.def.palette.glow, 3.6, 30); this.spark(e.x, e.y - 22, 20, P.white, 3, 24);
+        this.fx.push({ kind: 'ring', x: e.x, y: e.y - 20, r0: 4, r1: 150, t: 0, life: 30, col: e.def.palette.glow, col2: P.white });
+        this.popup(e.x, e.y - 62, 'THE VIZIER FALLS!', P.heroic, 1);
+      }
+    }
+
+    checkBossPhase(e) {
+      if (!e.def.boss || e.phase !== 1 || e.hp <= 0 || e.hp > e.maxHp * 0.5) return;
+      e.phase = 2; e.shield = false; e.atk = null; e.comboQueue = []; e.comboLeft = 0; e.push = 0; e.vx = 0;
+      setS(e, 'phaseShift'); e.summonT = 40;
+      this.hitstop = Math.max(this.hitstop, 16); this.shake = Math.max(this.shake, 8); this.flashT = 10; this.flashCol = e.def.palette.glow;
+      this.fx.push({ kind: 'ring', x: e.x, y: e.y - 20, r0: 4, r1: 130, t: 0, life: 26, col: e.def.palette.glow, col2: P.white });
+      this.spark(e.x, e.y - 22, 30, e.def.palette.glow, 3.4, 26);
+      this.popup(e.x, e.y - 60, 'PHASE 2', P.heroic, 2);
+      this.hint = { text: 'THE VIZIER UNLEASHES THE ASH!', t: 200 };
+      Au.play('roar');
     }
 
     spawnSlash(h, a) {
@@ -672,7 +751,7 @@
       const px = h.x + h.face * 8, py = h.y - 24;
       this.spark(px, py, 18, P.white, 3.6, 16); this.spark(px, py, 8, P.turqLight, 2.8, 14);
       this.popup(h.x, h.y - 48, 'PARRY!', P.heroic, 1);
-      e.state = 'stun'; e.t = 0; e.stunT = e.type === 'guard' ? 90 : 70; e.vx = 0; e.push = -e.face * 1.6;
+      e.state = 'stun'; e.t = 0; e.atk = null; e.comboQueue = []; e.comboLeft = 0; e.stunT = e.type === 'guard' ? 90 : 70; e.vx = 0; e.push = -e.face * 1.6;
       this.combo++; this.comboT = CB.comboTimeout; this.stats.maxCombo = Math.max(this.stats.maxCombo, this.combo);
       Au.play('parry');
     }
@@ -711,51 +790,57 @@
     }
 
     // ============================================================ ENEMIES ===
-    attackers() { return this.enemies.filter(e => e.state === 'telegraph' || e.state === 'attack').length; }
+    attackers() { return this.enemies.filter(e => (e.state === 'telegraph' || e.state === 'attack') && (e.atk || e.def.attack).kind !== 'arrow' && !e.def.boss).length; }
+    shooters() { return this.enemies.filter(e => (e.state === 'telegraph' || e.state === 'attack') && (e.atk || e.def.attack).kind === 'arrow').length; }
+
+    toApproach(e, lo = 15, hi = 40) { setS(e, 'approach'); e.atk = null; e.cd = randi(lo, hi); }
+    beginAttack(e, atk) { e.atk = atk; setS(e, 'telegraph'); e.vx = 0; e.hitDone = false; }
 
     updateEnemy(e) {
-      const h = this.hero, d = e.def, a = d.attack;
+      const h = this.hero, d = e.def, a = e.atk || d.attack;
       e.t++;
       if (e.flash > 0) e.flash--;
       if (e.shieldFlash > 0) e.shieldFlash--;
       if (e.barT > 0) e.barT--;
       if (e.cd > 0) e.cd--;
       const dx = h.x - e.x, dy = h.y - e.y, ad = Math.abs(dx);
-      let ctrl = false;
+      if (d.boss) this.bossTick(e);
 
       switch (e.state) {
         case 'enter':
-          ctrl = true;
           e.face = e.x < this.cam + W / 2 ? 1 : -1;
           e.vx = e.face * d.speed * 1.6; e.vy = 0;
           if (e.x > this.cam + 16 && e.x < this.cam + W - 16) setS(e, 'approach');
           break;
-        case 'approach': ctrl = true; this.enemyApproach(e, dx, dy, ad); break;
+        case 'approach': this.enemyApproach(e, dx, dy, ad); break;
         case 'telegraph':
           e.vx *= 0.8; e.vy = 0;
-          if (e.t === 1) Au.play('telegraph');
-          if (e.t >= a.startup) { setS(e, 'attack'); e.hitDone = false; }
+          if (e.t === 1) Au.play(a.kind === 'slam' || a.kind === 'dash' || a.kind === 'wave' ? 'bossWarn' : 'telegraph');
+          if (e.t >= a.startup) { setS(e, 'attack'); e.hitDone = false; this.attackStart(e, a); }
           break;
-        case 'attack':
-          e.vy = 0;
-          e.vx = e.t <= a.active ? e.face * a.lunge : e.vx * 0.7;
-          if (!e.hitDone) {
-            const fwd = (h.x - e.x) * e.face;
-            if (fwd > -4 && fwd - h.halfW <= a.reach && Math.abs(dy) <= TOL) { if (this.hurtHeroFrom(e, a)) e.hitDone = true; }
-          }
-          if (e.t >= a.active) setS(e, 'recover');
-          break;
+        case 'attack': this.attackTick(e, a, dx, dy); break;
         case 'recover':
           e.vx *= 0.75; e.vy = 0;
-          if (e.t >= a.recovery) { setS(e, 'approach'); e.cd = randi(a.cooldown[0], a.cooldown[1]); }
+          if (e.t >= a.recovery) this.afterRecover(e, a);
           break;
         case 'hurt':
           e.vx *= 0.82; e.vy = 0;
-          if (e.t >= d.hurtStun) { setS(e, 'approach'); e.cd = randi(15, 40); }
+          if (e.t >= d.hurtStun) {
+            if (d.evadeChance && Math.random() < d.evadeChance) { setS(e, 'evade'); e.atk = null; e.vx = -e.face * 3.6; this.dust(e.x, e.y, 3, e.face); }
+            else this.toApproach(e, 15, 40);
+          }
+          break;
+        case 'evade':
+          e.vx *= 0.9; e.vy = 0;
+          if (e.t >= 14) this.toApproach(e, 6, 18);
           break;
         case 'stun':
           e.vx *= 0.8; e.vy = 0;
-          if (e.t >= e.stunT) { setS(e, 'approach'); e.cd = randi(30, 60); }
+          if (e.t >= e.stunT) { if (d.boss) e.guard = d.guardMax; this.toApproach(e, 30, 60); }
+          break;
+        case 'phaseShift':
+          e.vx = 0; e.vy = 0;
+          if (e.t >= 90) this.toApproach(e, 20, 30);
           break;
         case 'knocked': case 'dead':
           e.z += e.vz; e.vz -= 0.2;
@@ -769,26 +854,119 @@
           break;
         case 'getup':
           e.vx *= 0.8;
-          if (e.t >= 18) { setS(e, 'approach'); e.cd = randi(30, 60); }
+          if (e.t >= 18) this.toApproach(e, 30, 60);
           break;
       }
       e.x += e.vx + e.push; e.y += e.vy; e.push *= 0.8;
-      if (!ctrl) { /* friction already applied per-state */ }
       e.y = clamp(e.y, LT, LB);
       if (e.state !== 'enter') e.x = clamp(e.x, this.cam + 6, this.cam + W - 6);
+    }
+
+    // What happens on the first active frame of an attack.
+    attackStart(e, a) {
+      const h = this.hero;
+      switch (a.kind) {
+        case 'arrow':
+          this.projectiles.push({ x: e.x + e.face * 10, y: e.y, vx: e.face * a.speed, kind: 'arrow', owner: 'enemy', dmg: a.dmg, kb: a.kb, t: 0 });
+          Au.play('arrow'); break;
+        case 'wave':
+          this.projectiles.push({ x: e.x + e.face * 12, y: e.y, vx: e.face * a.speed, kind: 'wave', owner: 'enemy', dmg: a.dmg, kb: a.kb, t: 0 });
+          Au.play('wave'); break;
+        case 'slam': {
+          const cx = e.x + e.face * 18;
+          this.fx.push({ kind: 'ring', x: cx, y: e.y - 3, r0: 3, r1: a.radius + 4, t: 0, life: 14, col: P.sandLight, col2: P.white, sy: 0.4 });
+          this.shake = Math.max(this.shake, 5); this.dust(cx, e.y, 8, 0); Au.play('slam');
+          if (h.state !== 'dead' && Math.abs(h.x - cx) <= a.radius && Math.abs(h.y - e.y) <= TOL + 4) this.hurtHeroFrom(e, a);
+          e.hitDone = true; break; }
+        case 'summon': this.summonAdds(e, a); break;
+        case 'dash': Au.play('wave'); break;
+      }
+    }
+
+    attackTick(e, a, dx, dy) {
+      const h = this.hero;
+      e.vy = 0;
+      if (a.kind === 'melee') {
+        e.vx = e.t <= a.active ? e.face * a.lunge : e.vx * 0.7;
+        if (!e.hitDone) {
+          const fwd = (h.x - e.x) * e.face;
+          if (fwd > -4 && fwd - h.halfW <= a.reach && Math.abs(dy) <= TOL) { if (this.hurtHeroFrom(e, a)) e.hitDone = true; }
+        }
+      } else if (a.kind === 'dash') {
+        e.vx = e.t <= a.active ? e.face * a.speed : e.vx * 0.7;
+        if (this.frame % 2 === 0) this.spark(e.x, e.y - 18, 2, e.def.palette.glow, 1.6, 10);
+        if (!e.hitDone && e.t <= a.active && (h.x - e.x) * e.face > -6 && Math.abs(h.x - e.x) - h.halfW <= a.reach && Math.abs(dy) <= TOL) { if (this.hurtHeroFrom(e, a)) e.hitDone = true; }
+      } else e.vx *= 0.7;
+      if (e.t >= a.active) setS(e, 'recover');
+    }
+
+    afterRecover(e, a) {
+      const d = e.def;
+      if (e.comboLeft > 0) { e.comboLeft--; this.beginAttack(e, { ...d.attack, startup: d.attack.comboStartup || 10 }); return; }
+      if (e.comboQueue.length) { this.beginAttack(e, e.comboQueue.shift()); return; }
+      const cdr = a.cooldown || d.attack.cooldown, k = e.phase === 2 ? 0.6 : 1;
+      this.toApproach(e, Math.round(cdr[0] * k), Math.round(cdr[1] * k));
     }
 
     enemyApproach(e, dx, dy, ad) {
       const d = e.def, a = d.attack, h = this.hero;
       e.face = dx >= 0 ? 1 : -1;
-      const standOff = a.range * 0.8;
+      if (d.ai === 'ranged') return this.rangedApproach(e, dx, dy, ad);
+      if (d.ai === 'boss') return this.bossApproach(e, dx, dy, ad);
+      const standOff = a.range * (d.spacing || 0.8);
       if (h.state !== 'dead' && ad <= a.range + h.halfW && Math.abs(dy) <= TOL - 3 && e.cd <= 0 && this.attackers() < CB.maxAttackers) {
-        setS(e, 'telegraph'); e.vx = 0; return;
+        e.comboLeft = (a.combo || 1) - 1; this.beginAttack(e, a); return;
       }
       e.vx = ad > standOff ? e.face * d.speed : 0;
       if (e.cd > 0 && ad < 40) e.vx = -e.face * d.speed * 0.6;
       if (this.attackers() >= CB.maxAttackers && ad < 56) e.vx = -e.face * d.speed * 0.5;
       e.vy = Math.abs(dy) > 3 ? sgn(dy) * d.laneSpeed : 0;
+    }
+
+    // Bowmen hold range, line up with the hero's lane, and loose telegraphed arrows.
+    rangedApproach(e, dx, dy, ad) {
+      const d = e.def, a = d.attack, h = this.hero, [kmin, kmax] = d.keep;
+      e.vy = Math.abs(dy) > 3 ? sgn(dy) * d.laneSpeed : 0;
+      if (ad < kmin) e.vx = -e.face * d.speed * 1.1; else if (ad > kmax) e.vx = e.face * d.speed; else e.vx = 0;
+      if (h.state !== 'dead' && e.cd <= 0 && ad <= a.range && ad >= 28 && Math.abs(dy) <= 6 && this.shooters() < 2) this.beginAttack(e, a);
+    }
+
+    // ---- The Vizier of Ash ---------------------------------------------------
+    bossTick(e) {
+      if (e.summonT > 0) e.summonT--;
+      // phase 1 keeps a guard up while walking / winding up; attacking and recovering open him up
+      e.shield = e.phase === 1 && e.guard > 0 && (e.state === 'approach' || e.state === 'telegraph' || e.state === 'enter');
+    }
+
+    bossApproach(e, dx, dy, ad) {
+      const d = e.def, h = this.hero;
+      e.vy = Math.abs(dy) > 3 ? sgn(dy) * d.laneSpeed : 0;
+      if (h.state === 'dead') { e.vx = 0; return; }
+      const adds = this.enemies.filter(x => !x.def.boss && x.state !== 'dead').length;
+      const close = ad <= d.attack.range + h.halfW + 6 && Math.abs(dy) <= TOL - 3;
+      const startCombo = () => { e.comboQueue = d.combo.slice(1); this.beginAttack(e, d.combo[0]); };
+      if (e.cd <= 0) {
+        if (e.phase === 2) {
+          const r = Math.random();
+          if (e.summonT <= 0 && adds < 2) { e.summonT = d.summonEvery; this.beginAttack(e, d.summon); return; }
+          if (close && r < 0.45) { startCombo(); return; }
+          if (ad > 60 && Math.abs(dy) <= TOL - 2 && r < 0.7) { this.beginAttack(e, d.dash); return; }
+          if (ad > 50 && r < 0.95) { this.beginAttack(e, d.wave); return; }
+          if (close) { startCombo(); return; }
+        } else if (close) { startCombo(); return; }
+      }
+      e.vx = ad > 26 ? e.face * d.speed : 0;
+      if (e.cd > 0 && ad < 30) e.vx = -e.face * d.speed * 0.5;
+    }
+
+    summonAdds(e, a) {
+      const adds = this.enemies.filter(x => !x.def.boss && x.state !== 'dead').length;
+      const n = Math.max(1, Math.min(2, 3 - adds));
+      for (let i = 0; i < n; i++) this.spawnEnemy(a.types[randi(0, a.types.length - 1)], i % 2 ? 'left' : 'right', randi(130, 156), this.cam);
+      this.fx.push({ kind: 'ring', x: e.x, y: e.y - 18, r0: 3, r1: 60, t: 0, life: 18, col: e.def.palette.glow, col2: P.white });
+      this.spark(e.x, e.y - 22, 18, e.def.palette.glow, 2.8, 20);
+      this.popup(e.x, e.y - 58, 'THE ASH RISES', e.def.palette.glow, 1);
+      Au.play('roar');
     }
 
     separate() {
@@ -836,6 +1014,8 @@
       this.newUnlock = null;
       if (id && !this.save.unlocked.includes(id)) { this.save.unlocked.push(id); this.newUnlock = id; setTimeout(() => Au.play('unlock'), 900); }
       if (!this.save.cleared.includes(this.stage.id)) this.save.cleared.push(this.stage.id);
+      const order = ['BRONZE', 'SILVER', 'GOLD'], prev = this.save.medals[this.stage.id];
+      if (!prev || order.indexOf(this.rank.medal) > order.indexOf(prev)) this.save.medals[this.stage.id] = this.rank.medal;
       this.writeSave();
     }
 
@@ -876,10 +1056,11 @@
       const ctx = this.ctx;
       ctx.imageSmoothingEnabled = false;
       if (this.scene === 'title') { this.drawTitle(ctx); return; }
+      if (this.scene === 'select') { this.drawSelect(ctx); return; }
       ctx.save();
       const sh = this.shake;
       ctx.translate(sh ? Math.round(rand(-sh, sh)) : 0, sh ? Math.round(rand(-sh, sh)) : 0);
-      Bg.draw(ctx, this.cam, this.clock);
+      Bg.draw(ctx, this.cam, this.clock, this.stage.theme);
       this.drawPlates(ctx);
       this.drawEntities(ctx);
       this.drawFxLayer(ctx);
@@ -894,36 +1075,85 @@
     }
 
     drawPlates(ctx) {
-      const cam = Math.round(this.cam), S = C.spikes;
+      const cam = Math.round(this.cam);
       for (const p of this.plates) {
-        const sx = Math.round(p.x - cam);
+        const sx = Math.round(p.x - cam), S = p.tm;
         if (sx > W || sx + p.w < 0) continue;
-        const y0 = p.y0, hgt = p.y1 - p.y0;
-        R(ctx, P.sandShadow, sx - 1, y0 - 1, p.w + 2, hgt + 2);
-        R(ctx, '#5b4833', sx, y0, p.w, hgt);
+        const y0 = p.y0, hgt = p.y1 - p.y0, k = p.kind;
+        R(ctx, k === 'blades' ? P.gold : k === 'embers' ? '#7a2a24' : P.sandShadow, sx - 1, y0 - 1, p.w + 2, hgt + 2);
+        R(ctx, k === 'blades' ? '#2b1d1d' : k === 'embers' ? '#241616' : '#5b4833', sx, y0, p.w, hgt);
         const warnGlow = p.state === 'warn' && ((this.clock >> 2) % 2 === 0);
         let sp = 0;
         if (p.state === 'warn') sp = 1;
-        else if (p.state === 'up') sp = Math.min(7, (p.ph - S.safe - S.warn) * 2 + 3);
+        else if (p.state === 'up') sp = Math.min(k === 'embers' ? 10 : 7, (p.ph - S.safe - S.warn) * 2 + 3);
+        const rot = (this.clock >> 1) % 2;
         for (let cx = sx + 4; cx < sx + p.w - 2; cx += 8) {
+          if (cx < -8 || cx > W + 8) continue;
           for (let cy = y0 + 7; cy < p.y1 - 1; cy += 11) {
-            R(ctx, P.ink, cx - 1, cy - 1, 5, 3);                           // pit
+            R(ctx, P.ink, cx - 1, cy - 1, 5, 3);                           // pit / slot / vent
             if (p.state === 'warn') { R(ctx, warnGlow ? P.fireLight : P.fire, cx, cy - 1, 3, 2); R(ctx, P.steelLight, cx + 1, cy - 2, 1, 1); }
             if (p.state === 'up') {
-              R(ctx, P.steel, cx, cy - sp + 1, 3, sp); R(ctx, P.steelLight, cx, cy - sp + 1, 1, sp);
-              R(ctx, '#ffffff', cx + 1, cy - sp, 1, 2);
+              if (k === 'blades') {
+                const mx = cx + 1, my = cy - 3;
+                if (rot) { R(ctx, P.steelLight, mx - 3, my, 7, 1); R(ctx, P.steelLight, mx, my - 3, 1, 7); }
+                else for (let i = -2; i <= 2; i++) { R(ctx, P.steelLight, mx + i, my + i, 1, 1); R(ctx, P.steelLight, mx + i, my - i, 1, 1); }
+                R(ctx, P.steel, mx - 1, my - 1, 3, 3); R(ctx, P.white, mx, my, 1, 1);
+              } else if (k === 'embers') {
+                const fl = (this.clock >> 2) % 2;
+                R(ctx, P.fire, cx, cy - sp + 1 - fl, 3, sp + fl); R(ctx, P.fireLight, cx + 1, cy - sp + 3 - fl, 1, Math.max(1, sp - 3)); R(ctx, '#fff3c0', cx + 1, cy - 1, 1, 1);
+              } else {
+                R(ctx, P.steel, cx, cy - sp + 1, 3, sp); R(ctx, P.steelLight, cx, cy - sp + 1, 1, sp);
+                R(ctx, '#ffffff', cx + 1, cy - sp, 1, 2);
+              }
             }
           }
         }
         if (p.state === 'warn') { ctx.globalAlpha = 0.18; R(ctx, P.fire, sx, y0, p.w, hgt); ctx.globalAlpha = 1; }
         if (p.state === 'up') { ctx.globalAlpha = 0.12; R(ctx, P.red, sx, y0, p.w, hgt); ctx.globalAlpha = 1; }
       }
+      for (const t of this.arrowTraps) {                                                         // volley telegraph
+        if (t.warn <= 0) continue;
+        const flick = (t.warn >> 2) % 2 === 0, x = t.side === 'right' ? W - 10 : 4;
+        ctx.globalAlpha = 0.25 + 0.2 * flick;
+        for (let xx = 0; xx < W; xx += 6) R(ctx, P.red, xx, t.y - 22, 3, 1);
+        ctx.globalAlpha = 1;
+        Font.draw(ctx, t.side === 'right' ? '<' : '>', x, t.y - 26, { color: flick ? P.red : P.fireLight, scale: 2 });
+      }
+    }
+
+    ellipse(ctx, cx, cy, rx, ry, col, alpha) {
+      ctx.globalAlpha = alpha; ctx.fillStyle = col;
+      for (let dy = -ry; dy <= ry; dy++) { const hw = Math.floor(rx * Math.sqrt(Math.max(0, 1 - (dy * dy) / (ry * ry)))); ctx.fillRect(Math.round(cx - hw), Math.round(cy + dy), hw * 2 + 1, 1); }
+      ctx.globalAlpha = 1;
+    }
+
+    // Ground / lane indicators that show where a big attack will land.
+    drawTelegraphs(ctx, cam) {
+      for (const e of this.enemies) {
+        if (e.state !== 'telegraph') continue;
+        const a = e.atk || e.def.attack, k = clamp(e.t / a.startup, 0, 1), flick = (e.t >> 2) % 2 === 0;
+        if (a.kind === 'slam') {
+          const cx = e.x + e.face * 18 - cam, ry = Math.round(a.radius * 0.38);
+          this.ellipse(ctx, cx, e.y - 2, a.radius, ry, P.red, 0.12);
+          this.ellipse(ctx, cx, e.y - 2, Math.round(a.radius * k), Math.max(1, Math.round(ry * k)), P.red, 0.28 + 0.2 * flick);
+          this.pixelArc(ctx, cx, e.y - 2, a.radius, 0, 360, 1, flick ? P.fireLight : P.red, 1, 0.38);
+        } else if (a.kind === 'dash') {
+          const len = a.speed * a.active, x0 = e.face > 0 ? e.x - cam : e.x - cam - len;
+          ctx.globalAlpha = 0.14 + 0.2 * k; R(ctx, P.red, x0, e.y - 7, len, 9); ctx.globalAlpha = 1;
+          R(ctx, flick ? P.fireLight : P.red, x0, e.y - 8, len, 1); R(ctx, flick ? P.fireLight : P.red, x0, e.y + 1, len, 1);
+        } else if (a.kind === 'wave' && k > 0.3) {
+          ctx.globalAlpha = 0.4; for (let i = 0; i < 150; i += 6) R(ctx, e.def.palette.glow, e.x - cam + e.face * (14 + i), e.y - 22, 3, 1); ctx.globalAlpha = 1;
+        } else if (a.kind === 'arrow' && k > 0.45) {
+          ctx.globalAlpha = 0.45 * (k - 0.3); for (let i = 0; i < 130; i += 6) R(ctx, P.red, e.x - cam + e.face * (14 + i), e.y - 22, 3, 1); ctx.globalAlpha = 1;
+        }
+      }
     }
 
     drawEntities(ctx) {
       const cam = Math.round(this.cam), h = this.hero;
       const list = [h, ...this.enemies].sort((a, b) => a.y - b.y);
-      for (const o of list) Spr.shadow(ctx, o.x - cam, o.y, o === h ? 8 : Math.max(5, 8 - Math.round((o.z || 0) / 5)));
+      for (const o of list) Spr.shadow(ctx, o.x - cam, o.y, o === h ? 8 : Math.max(5, Math.round(o.halfW) + 1 - Math.round((o.z || 0) / 5)));
+      this.drawTelegraphs(ctx, cam);
       for (const o of list) {
         if (o === h) {
           Spr.drawHero(ctx, h.x - cam, h.y, h, this.clock, this.weapon);
@@ -935,7 +1165,7 @@
         } else {
           Spr.drawEnemy(ctx, o.x - cam, o.y - o.z, o, this.clock);
           if (o.state === 'telegraph' && o.t < 18) { const f = o.t % 6 < 3; Font.draw(ctx, '!', o.x - cam - 2, o.y - o.def.height - 14, { color: f ? P.red : P.fireLight, scale: 2 }); }
-          if (o.barT > 0 && o.state !== 'dead') {
+          if (o.barT > 0 && o.state !== 'dead' && !o.def.boss) {
             const bx = Math.round(o.x - cam) - 8, by = Math.round(o.y - o.def.height - 8);
             R(ctx, P.ink, bx - 1, by - 1, 18, 4); R(ctx, P.hpDark, bx, by, 16, 2);
             R(ctx, o.state === 'stun' ? P.fireLight : P.hp, bx, by, Math.max(0, Math.ceil(16 * o.hp / o.maxHp)), 2);
@@ -983,6 +1213,28 @@
           ctx.globalAlpha = 1;
         }
       }
+      for (const b of this.blasts) {                                                              // censer death-blast warning
+        if (b.t >= b.delay) continue;
+        const k = b.t / b.delay, flick = (b.t >> 2) % 2 === 0;
+        this.ellipse(ctx, b.x - cam, b.y - 2, b.radius, Math.round(b.radius * 0.45), P.fire, 0.1 + 0.12 * k);
+        this.pixelArc(ctx, b.x - cam, b.y - 2, b.radius, 0, 360, 1, flick ? P.fireLight : P.red, 1, 0.45);
+        this.pixelArc(ctx, b.x - cam, b.y - 2, Math.max(2, b.radius * k), 0, 360, 1, P.fireLight, 1, 0.45);
+      }
+      for (const p of this.projectiles) {
+        const dir = sgn(p.vx), px = Math.round(p.x - cam), py = Math.round(p.y - 22);
+        if (p.kind === 'wave') {
+          const glow = '#b05cff';
+          ctx.globalAlpha = 0.9;
+          for (let i = -11; i <= 11; i++) { const xo = Math.round(5 * (1 - (i / 11) * (i / 11))) * -dir; R(ctx, glow, px + xo, py + i, 2, 1); R(ctx, i % 2 ? '#ffffff' : '#d8b0ff', px + xo + dir, py + i, 1, 1); }
+          ctx.globalAlpha = 0.25; R(ctx, glow, px - 8, py - 12, 16, 24); ctx.globalAlpha = 1;
+        } else {
+          const back = dir > 0 ? px - 9 : px, hd = dir > 0 ? px + 1 : px - 3, mine = p.owner === 'hero';
+          if (mine) { ctx.globalAlpha = 0.35; R(ctx, P.heroic, back - 2, py - 3, 14, 7); ctx.globalAlpha = 1; }
+          R(ctx, mine ? P.heroic : '#c9a96c', back, py, 10, 1);
+          R(ctx, P.steelLight, hd, py - 1, 3, 3); R(ctx, '#ffffff', hd + (dir > 0 ? 1 : 0), py, 1, 1);
+          R(ctx, mine ? P.white : P.red, dir > 0 ? back : back + 8, py - 1, 2, 3);
+        }
+      }
       for (const p of this.particles) {
         const s = p.life < p.max * 0.3 ? 1 : p.s;
         R(ctx, p.c, p.x - cam, p.y, s, s);
@@ -1025,8 +1277,26 @@
       // hint
       if (this.hint.t > 0 && this.scene === 'play' && this.introT <= 0) {
         const tw = Font.width(this.hint.text) + 8, a = clamp(this.hint.t / 20, 0, 1);
-        ctx.globalAlpha = 0.8 * a; R(ctx, P.ink, Math.round(W / 2 - tw / 2), 52, tw, 11); ctx.globalAlpha = a;
-        Font.draw(ctx, this.hint.text, W / 2, 55, { color: P.sandLight, align: 'center', shadow: null });
+        ctx.globalAlpha = 0.8 * a; R(ctx, P.ink, Math.round(W / 2 - tw / 2), 64, tw, 11); ctx.globalAlpha = a;
+        Font.draw(ctx, this.hint.text, W / 2, 67, { color: P.sandLight, align: 'center', shadow: null });
+        ctx.globalAlpha = 1;
+      }
+      // boss bar
+      const boss = this.scene === 'play' || this.scene === 'clear' ? this.enemies.find(e => e.def.boss && e.state !== 'dead') : null;
+      if (boss) {
+        const bd = boss.def, bx = 96, bw = 176;
+        Font.draw(ctx, bd.name + (boss.phase === 2 ? '  - PHASE 2' : ''), bx + bw / 2, 36, { color: boss.phase === 2 ? '#ff7a7a' : P.white, align: 'center' });
+        R(ctx, P.ink, bx - 1, 43, bw + 2, 7); R(ctx, P.hpDark, bx, 44, bw, 5); R(ctx, boss.phase === 2 ? '#ff5a5a' : P.hp, bx, 44, Math.ceil(bw * boss.hp / boss.maxHp), 5);
+        R(ctx, P.white, bx + bw / 2, 43, 1, 7);
+        if (boss.phase === 1) { R(ctx, P.ink, bx - 1, 51, bw + 2, 4); R(ctx, '#2a1f3a', bx, 52, bw, 2); R(ctx, bd.palette.glow, bx, 52, Math.round(bw * boss.guard / bd.guardMax), 2); }
+        if (boss.state === 'stun') Font.draw(ctx, 'STAGGERED - ATTACK!', bx + bw / 2, 56, { color: (this.clock >> 3) % 2 ? P.heroic : P.white, align: 'center' });
+      }
+      if (this.bossIntro && this.introT <= 0 && this.scene === 'play') {
+        const t = this.bossIntro.t, a = t > 150 ? (170 - t) / 20 : t < 30 ? t / 30 : 1;
+        ctx.globalAlpha = 0.6 * a; R(ctx, P.ink, 0, 78, W, 30); ctx.globalAlpha = a;
+        R(ctx, '#b05cff', 0, 78, W, 1); R(ctx, '#b05cff', 0, 107, W, 1);
+        Font.draw(ctx, 'BOSS', W / 2, 82, { color: '#ff7a7a', align: 'center' });
+        Font.draw(ctx, this.bossIntro.name, W / 2, 92, { color: P.white, scale: 2, align: 'center' });
         ctx.globalAlpha = 1;
       }
       // GO arrow
@@ -1056,7 +1326,7 @@
       const t = this.introT, a = t > 150 ? (170 - t) / 20 : t < 30 ? t / 30 : 1;
       ctx.globalAlpha = 0.55 * a; R(ctx, P.ink, 0, 62, W, 46); ctx.globalAlpha = a;
       R(ctx, P.gold, 0, 62, W, 1); R(ctx, P.gold, 0, 107, W, 1);
-      Font.draw(ctx, 'STAGE ' + this.stage.id, W / 2, 68, { color: P.heroic, scale: 3, align: 'center' });
+      Font.draw(ctx, this.stage.boss ? 'FINAL STAGE' : 'STAGE ' + this.stage.id, W / 2, 68, { color: this.stage.boss ? '#ff7a7a' : P.heroic, scale: 3, align: 'center' });
       Font.draw(ctx, this.stage.name, W / 2, 88, { color: P.white, scale: 2, align: 'center' });
       Font.draw(ctx, this.stage.sub, W / 2, 100, { color: P.turqLight, align: 'center' });
       ctx.globalAlpha = 1;
@@ -1065,8 +1335,8 @@
     drawPause(ctx) {
       ctx.globalAlpha = 0.7; R(ctx, P.ink, 0, 0, W, H); ctx.globalAlpha = 1;
       Font.draw(ctx, 'PAUSED', W / 2, 62, { color: P.heroic, scale: 4, align: 'center' });
-      Font.draw(ctx, 'P / ESC: RESUME     M: MUTE     `: DEBUG', W / 2, 98, { color: P.white, align: 'center' });
-      Font.draw(ctx, 'TIP: PRESS L JUST BEFORE A STRIKE LANDS TO PARRY', W / 2, 112, { color: P.turqLight, align: 'center' });
+      Font.draw(ctx, 'P / ESC: RESUME   ENTER: STAGE SELECT   M: MUTE', W / 2, 98, { color: P.white, align: 'center' });
+      Font.draw(ctx, 'TIP: L JUST BEFORE A HIT OR ARROW = PARRY / REFLECT', W / 2, 112, { color: P.turqLight, align: 'center' });
       Font.draw(ctx, 'TIP: K BREAKS GUARDS - SO DOES A PARRY COUNTER', W / 2, 122, { color: P.turqLight, align: 'center' });
     }
 
@@ -1086,10 +1356,9 @@
 
     drawClear(ctx) {
       this.drawPanel(ctx, 6, 174);
-      const s = this.stats, r = this.rank, t = r.time, B = CLEAR_BTN;
-      Font.draw(ctx, 'MISSION COMPLETE', W / 2, 13, { color: P.heroic, scale: 2, align: 'center' });
-      Font.draw(ctx, 'STAGE ' + this.stage.id + ' - ' + this.stage.name, W / 2, 30, { color: P.turqLight, align: 'center' });
-      // left: results
+      const s = this.stats, r = this.rank, t = r.time, B = CLEAR_BTN, st = this.stage;
+      Font.draw(ctx, st.boss ? 'VICTORY!' : 'MISSION COMPLETE', W / 2, 13, { color: P.heroic, scale: 2, align: 'center' });
+      Font.draw(ctx, 'STAGE ' + st.id + ' - ' + st.name, W / 2, 30, { color: P.turqLight, align: 'center' });
       R(ctx, P.turqDark, 58, 41, 100, 75); R(ctx, '#121015', 59, 42, 98, 73);
       const row = (label, val, y) => { Font.draw(ctx, label, 63, y, { color: P.sandLight }); Font.draw(ctx, val, 152, y, { color: P.white, align: 'right' }); };
       row('TIME', Math.floor(t / 60) + ':' + pad(Math.floor(t % 60), 2), 46);
@@ -1098,25 +1367,38 @@
       row('SCORE', String(s.score), 76);
       this.drawMedal(ctx, 78, 98, r.medal);
       Font.draw(ctx, r.medal, 96, 96, { color: P.white });
-      // right: weapon card
-      const w = C.weapons[this.stage.unlock], fresh = !!this.newUnlock;
-      R(ctx, fresh ? P.gold : P.turqDark, 164, 41, 100, 75); R(ctx, '#121015', 165, 42, 98, 73);
-      Font.draw(ctx, fresh ? 'WEAPON UNLOCKED!' : 'WEAPON OWNED', 214, 45, { color: fresh && (this.clock >> 3) % 2 ? P.white : P.heroic, align: 'center' });
-      Spr.weaponIcon(ctx, 178, 66, w, true, 2);
-      Font.draw(ctx, w.name, 192, 59, { color: P.white });
-      const stat = (label, n, y) => {
-        Font.draw(ctx, label, 170, y, { color: P.sandLight, shadow: null });
-        for (let i = 0; i < 5; i++) R(ctx, i < n ? P.heroic : '#3a3238', 212 + i * 9, y, 7, 4);
-      };
-      stat('DAMAGE', w.card.dmg, 77); stat('REACH', w.card.reach, 87); stat('SPEED', w.card.speed, 97); stat('BREAK', w.card.brk, 107);
-      Font.draw(ctx, 'TIP: ' + w.tip, W / 2, 122, { color: P.turqLight, align: 'center', shadow: null });
-      Font.draw(ctx, 'KEYS 1-4 OR Q SWITCH WEAPONS - SWAP RIGHT AFTER A K HIT FOR A SWITCH-STRIKE', W / 2, 131, { color: '#8a7a5a', align: 'center', shadow: null });
+      const w = C.weapons[st.unlock], fresh = !!this.newUnlock, nextSt = st.unlockStage ? C.stages.find(x => x.id === st.unlockStage) : null;
+      R(ctx, fresh || nextSt || st.boss ? P.gold : P.turqDark, 164, 41, 100, 75); R(ctx, '#121015', 165, 42, 98, 73);
+      let tip, tip2 = 'KEYS 1-4 OR Q SWITCH WEAPONS - SWAP RIGHT AFTER A K HIT FOR A SWITCH-STRIKE';
+      if (w) {
+        Font.draw(ctx, fresh ? 'WEAPON UNLOCKED!' : 'WEAPON OWNED', 214, 45, { color: fresh && (this.clock >> 3) % 2 ? P.white : P.heroic, align: 'center' });
+        Spr.weaponIcon(ctx, 178, 66, w, true, 2);
+        Font.draw(ctx, w.name, 192, 59, { color: P.white });
+        const stat = (label, n, y) => { Font.draw(ctx, label, 170, y, { color: P.sandLight, shadow: null }); for (let i = 0; i < 5; i++) R(ctx, i < n ? P.heroic : '#3a3238', 212 + i * 9, y, 7, 4); };
+        stat('DAMAGE', w.card.dmg, 77); stat('REACH', w.card.reach, 87); stat('SPEED', w.card.speed, 97); stat('BREAK', w.card.brk, 107);
+        tip = 'TIP: ' + w.tip;
+      } else if (nextSt) {
+        Font.draw(ctx, 'STAGE UNLOCKED!', 214, 45, { color: (this.clock >> 3) % 2 ? P.white : P.heroic, align: 'center' });
+        Font.draw(ctx, String(nextSt.id), 214, 62, { color: P.heroic, scale: 4, align: 'center' });
+        Font.draw(ctx, nextSt.name, 214, 88, { color: P.white, align: 'center' });
+        Font.draw(ctx, nextSt.sub, 214, 98, { color: P.turqLight, align: 'center' });
+        Font.draw(ctx, 'BOSS MISSION', 214, 107, { color: '#ff7a7a', align: 'center' });
+        tip = 'THE VIZIER OF ASH WAITS BEYOND THE OBSIDIAN GATE.'; tip2 = 'PARRY COUNTERS AND HEAVY HITS STAGGER HIM.';
+      } else {
+        Font.draw(ctx, 'THE VIZIER FALLS', 214, 45, { color: P.heroic, align: 'center' });
+        Font.draw(ctx, 'PERSIA', 214, 62, { color: P.white, scale: 3, align: 'center' });
+        Font.draw(ctx, 'ENDURES', 214, 84, { color: P.white, scale: 3, align: 'center' });
+        Font.draw(ctx, 'ALL MISSIONS REPLAYABLE', 214, 107, { color: P.turqLight, align: 'center' });
+        tip = 'TRY FOR GOLD MEDALS WITH EVERY WEAPON.'; tip2 = 'STAGE SELECT: REPLAY ANY CLEARED MISSION.';
+      }
+      Font.draw(ctx, tip, W / 2, 122, { color: P.turqLight, align: 'center', shadow: null });
+      Font.draw(ctx, tip2, W / 2, 131, { color: '#8a7a5a', align: 'center', shadow: null });
       const more = this.stageIndex + 1 < C.stages.length;
       if (this.endT > 50) {
         const pulse = (this.clock >> 4) % 2 === 0;
         R(ctx, P.gold, B.x - 1, B.y - 1, B.w + 2, B.h + 2); R(ctx, pulse ? P.turqDark : '#0f4b4a', B.x, B.y, B.w, B.h);
-        Font.draw(ctx, more ? 'NEXT STAGE >' : 'REPLAY STAGE >', B.x + B.w / 2, B.y + 4, { color: P.white, align: 'center' });
-        Font.draw(ctx, (more ? '' : 'MORE STAGES COMING - ') + 'ENTER / CLICK     ESC: TITLE', W / 2, 162, { color: '#8a7a5a', align: 'center', shadow: null });
+        Font.draw(ctx, more ? 'NEXT STAGE >' : 'STAGE SELECT >', B.x + B.w / 2, B.y + 4, { color: P.white, align: 'center' });
+        Font.draw(ctx, 'ENTER / CLICK     ESC: STAGE SELECT', W / 2, 162, { color: '#8a7a5a', align: 'center', shadow: null });
       }
     }
 
@@ -1125,7 +1407,36 @@
       Font.draw(ctx, 'DEFEATED', W / 2, 54, { color: P.red, scale: 4, align: 'center' });
       Font.draw(ctx, 'THE SANDS CLAIM ANOTHER WARRIOR', W / 2, 84, { color: P.sandLight, align: 'center' });
       Font.draw(ctx, 'SCORE ' + this.stats.score + '   BEST COMBO ' + this.stats.maxCombo, W / 2, 98, { color: P.white, align: 'center' });
-      if (this.endT > 50 && (this.clock >> 4) % 2 === 0) Font.draw(ctx, 'ENTER: RETRY     ESC: TITLE', W / 2, 122, { color: P.heroic, align: 'center' });
+      if (this.endT > 50 && (this.clock >> 4) % 2 === 0) Font.draw(ctx, 'ENTER: RETRY     ESC: STAGE SELECT', W / 2, 122, { color: P.heroic, align: 'center' });
+    }
+
+    drawSelect(ctx) {
+      const stages = C.stages, sel = stages[this.selIdx];
+      Bg.draw(ctx, this.titleCam, this.clock, sel.theme);
+      ctx.globalAlpha = 0.62; R(ctx, P.ink, 0, 0, W, H); ctx.globalAlpha = 1;
+      Font.draw(ctx, 'SELECT MISSION', W / 2, 9, { color: P.heroic, scale: 2, align: 'center', shadow: P.turqDark });
+      R(ctx, P.gold, 70, 24, 180, 1);
+      for (let i = 0; i < stages.length; i++) {
+        const st = stages[i], open = this.isStageUnlocked(i), on = i === this.selIdx, x = 20, y = 30 + i * 26, w = 280, h = 22;
+        R(ctx, on ? P.gold : P.turqDark, x - 1, y - 1, w + 2, h + 2); R(ctx, on ? '#2a2214' : '#121015', x, y, w, h);
+        R(ctx, open ? (st.boss ? '#8a4bd8' : P.turq) : '#3a3238', x + 4, y + 4, 14, 14);
+        Font.draw(ctx, String(st.id), x + 9, y + 8, { color: open ? P.white : '#6a6068', shadow: null });
+        Font.draw(ctx, st.name, x + 24, y + 4, { color: open ? (on ? P.heroic : P.white) : '#6a6068' });
+        Font.draw(ctx, st.sub, x + 24, y + 13, { color: open ? P.sandLight : '#4a4248', shadow: null });
+        if (open) {
+          const rw = st.unlock ? 'REWARD: ' + C.weapons[st.unlock].name : st.unlockStage ? 'OPENS STAGE ' + st.unlockStage : st.boss ? 'FINAL BOSS' : '';
+          Font.draw(ctx, rw, x + w - 28, y + 4, { color: st.boss ? '#ff7a7a' : P.heroic, align: 'right', shadow: null });
+          const m = this.save.medals[st.id];
+          if (m) this.drawMedal(ctx, x + w - 12, y + 11, m);
+          else if (this.save.cleared.includes(st.id)) Font.draw(ctx, 'CLEARED', x + w - 28, y + 13, { color: P.turqLight, align: 'right', shadow: null });
+          else Font.draw(ctx, 'NEW', x + w - 28, y + 13, { color: (this.clock >> 4) % 2 ? P.white : P.sandLight, align: 'right', shadow: null });
+        } else {
+          R(ctx, '#6a6068', x + w - 18, y + 10, 8, 6); R(ctx, '#6a6068', x + w - 16, y + 6, 1, 4); R(ctx, '#6a6068', x + w - 11, y + 6, 1, 4); R(ctx, '#6a6068', x + w - 16, y + 6, 6, 1);
+          Font.draw(ctx, 'CLEAR STAGE ' + (i) + ' TO OPEN', x + w - 24, y + 9, { color: '#5a5058', align: 'right', shadow: null });
+        }
+      }
+      const msg = this.resetMsg > 0 ? 'PROGRESS RESET' : this.resetArm > 0 ? 'PRESS R AGAIN TO RESET PROGRESS' : 'W/S SELECT  ENTER START  ESC TITLE  R: RESET PROGRESS  U: UNLOCK ALL';
+      Font.draw(ctx, msg, W / 2, 168, { color: this.resetArm > 0 ? P.red : '#d8c8a0', align: 'center', shadow: null });
     }
 
     drawTitle(ctx) {
@@ -1141,7 +1452,7 @@
       ctx.save(); ctx.scale(3, 3); Spr.drawHero(ctx, 54 / 3, 150 / 3, fake, this.clock, this.weapon); ctx.restore();
       const lines = ['J/Z  LIGHT COMBO (3 HITS)', 'K/X  HEAVY - BREAKS GUARDS', 'L/C  BLOCK - TAP TO PARRY', 'SHIFT/SPACE  ROLL', '1-4 / Q  SWITCH WEAPON', 'E  HEROIC MODE   M  MUTE'];
       lines.forEach((l, i) => Font.draw(ctx, l, 120, 72 + i * 9, { color: i % 2 ? P.sandLight : P.white }));
-      if ((this.clock >> 5) % 2 === 0) Font.draw(ctx, 'PRESS ENTER', W / 2 + 50, 140, { color: P.heroic, scale: 2, align: 'center' });
+      if ((this.clock >> 5) % 2 === 0) Font.draw(ctx, 'ENTER: SELECT MISSION', W / 2 + 50, 140, { color: P.heroic, scale: 1, align: 'center' });
       Font.draw(ctx, this.resetMsg > 0 ? 'PROGRESS RESET' : this.resetArm > 0 ? 'PRESS R AGAIN TO RESET SAVE' : 'ARSENAL ' + this.save.unlocked.length + '/' + C.weaponOrder.length + '   R: RESET SAVE', W / 2 + 50, 158, { color: this.resetArm > 0 ? P.red : P.sandLight, align: 'center' });
     }
 

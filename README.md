@@ -45,3 +45,20 @@ Unlocks and cleared stages are saved in `localStorage` (`pb_save_v1`). Press **U
 ## Status
 Stage 1 (Sunken Courtyard) is playable with all four weapons available through unlocks or the U key.
 Planned next: five stages with the Vizier boss, weapon unlocks driven by real stage clears, stage select (see the production guide).
+
+
+## Missions
+
+| # | Stage | Highlights | Reward |
+|---|-------|-----------|--------|
+| 1 | Sunken Courtyard | Guards, bowmen, spike traps | Bronze War-Mace |
+| 2 | Whispering Aqueduct | Arrow volleys, brutes (armor) | Twin Khanjars |
+| 3 | Hall of Whirling Blades | Duelists (evade), rolling blades | Satrap Halberd |
+| 4 | Sun-Dial Ramparts | Immortals, Juggernaut, censer blasts | Opens Stage 5 |
+| 5 | Obsidian Sanctum | **The Vizier of Ash** boss (guard meter, 2 phases, summons) | Victory |
+
+ENTER on the title opens **Select Mission**. Medals (Bronze/Silver/Gold) and unlocks are saved in localStorage
+(`W/S` choose, `ENTER` start, `ESC` back, `R R` reset progress, `U` unlock all for testing).
+
+Boss tips: heavy hits and parry counters drain the Vizier's guard; a broken guard staggers him for bonus damage.
+Parry (`L`) reflects arrows. Roll through telegraphed slams and dashes.
