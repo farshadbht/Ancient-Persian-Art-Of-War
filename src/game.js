@@ -92,7 +92,7 @@
       this.enemies = []; this.particles = []; this.popups = []; this.fx = [];
       this.waves = this.stage.waves.map(w => ({ ...w, timer: 0, spawns: w.spawns.map(s => ({ ...s, done: false })) }));
       this.waveIdx = 0; this.activeWave = null;
-      this.plates = []; this.arrowTraps = []; this.projectiles = []; this.blasts = [];
+      this.plates = []; this.arrowTraps = []; this.projectiles = []; this.blasts = []; this.pickups = [];
       this.bossIntro = null;
       this.stage.traps.forEach(t => {
         if (t.kind === 'arrowfire') this.arrowTraps.push({ ...t, warn: 0 });
@@ -234,6 +234,7 @@
       this.separate();
       this.updateProjectiles();
       this.updateBlasts();
+      this.updatePickups();
       if (this.bossIntro && --this.bossIntro.t <= 0) this.bossIntro = null;
       this.enemies = this.enemies.filter(e => !(e.state === 'dead' && e.t > 46));
       this.updateCamera();
@@ -683,6 +684,30 @@
       } else { setS(e, 'hurt'); e.vx = h.face * d.kb * 0.7; }
     }
 
+    maybeDrop(e) {
+      if (e.def.boss || this.pickups.length >= 2) return;
+      const low = this.hero.hp < C.hero.maxHp * 0.4;
+      const chance = low ? 0.5 : e.def.armored || e.def.score >= 200 ? 0.22 : 0.08;
+      if (Math.random() > chance) return;
+      this.pickups.push({ x: e.x, y: clamp(e.y, 120, 162), t: 0, life: 900, heal: 22 });
+      Au.play('drop');
+    }
+
+    updatePickups() {
+      const h = this.hero;
+      for (const p of this.pickups) {
+        p.t++;
+        if (h.state !== 'dead' && Math.abs(p.x - h.x) < 14 && Math.abs(p.y - h.y) < 12 && p.t > 12) {
+          const gain = Math.min(p.heal, C.hero.maxHp - h.hp);
+          p.t = p.life;
+          if (gain > 0) { h.hp += gain; this.popup(h.x, h.y - 50, '+' + gain + ' HP', '#7dff8a', 1); this.spark(h.x, h.y - 20, 10, '#7dff8a', 2, 20); }
+          else { this.popup(h.x, h.y - 50, 'FULL HP', P.sandLight, 1); }
+          Au.play('heal');
+        }
+      }
+      this.pickups = this.pickups.filter(p => p.t < p.life);
+    }
+
     killEnemy(e, o) {
       const h = this.hero;
       e.hp = 0; e.state = 'dead'; e.t = 0; e.z = 0.1; e.vz = 2.6; e.landed = false;
@@ -697,6 +722,7 @@
       this.shake = Math.max(this.shake, lastOne ? 6 : 3);
       this.spark(e.x, e.y - 18, lastOne ? 24 : 12, P.sandLight, 3, 22);
       if (lastOne) { this.flashT = 6; this.flashCol = P.white; }
+      this.maybeDrop(e);
       if (e.def.deathBlast) this.blasts.push({ x: e.x, y: e.y, t: 0, ...e.def.deathBlast });
       if (e.def.boss) {
         this.projectiles.length = 0;
@@ -1183,7 +1209,21 @@
       }
     }
 
+    drawPickups(ctx) {
+      const cam = this.cam;
+      for (const p of this.pickups) {
+        if (p.life - p.t < 150 && (p.t >> 2) % 2) continue;
+        const x = Math.round(p.x - cam), bob = Math.round(Math.sin(p.t * 0.12) * 2), y = Math.round(p.y);
+        ctx.globalAlpha = 0.35; R(ctx, '#000', x - 4, y - 1, 9, 2); ctx.globalAlpha = 1;
+        const by = y - 9 + bob;
+        R(ctx, '#3a0d18', x - 4, by, 8, 8); R(ctx, '#c4243c', x - 3, by + 1, 6, 6); R(ctx, '#e8506a', x - 2, by + 1, 2, 2);
+        R(ctx, '#6b8f2e', x - 1, by - 2, 3, 2); R(ctx, '#f4c542', x, by - 3, 1, 1);
+        if ((p.t >> 4) % 4 === 0) R(ctx, P.white, x + 3, by - 2, 1, 1);
+      }
+    }
+
     drawFxLayer(ctx) {
+      this.drawPickups(ctx);
       const cam = Math.round(this.cam), h = this.hero;
       // blade trail
       if (h.trail.length > 1) {

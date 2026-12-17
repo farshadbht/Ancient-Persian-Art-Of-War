@@ -54,6 +54,8 @@ PB.Audio = (() => {
     switchWeapon() { tone({ type: 'square', f0: 520, f1: 780, dur: 0.05, vol: 0.12 }); noise({ dur: 0.05, vol: 0.12, freq: 5000, kind: 'highpass', delay: 0.03 }); },
     switchStrike() { tone({ type: 'sawtooth', f0: 900, f1: 200, dur: 0.18, vol: 0.2 }); noise({ dur: 0.18, vol: 0.28, freq: 3500, sweep: 500 }); },
     unlock() { [523, 659, 784, 1047, 1319].forEach((f, i) => tone({ type: 'triangle', f0: f, dur: 0.14, vol: 0.18, delay: i * 0.07 })); },
+    heal()   { [660, 880, 1175].forEach((f, i) => tone({ type: 'triangle', f0: f, dur: 0.1, vol: 0.16, delay: i * 0.05 })); },
+    drop()   { tone({ type: 'sine', f0: 700, f1: 1000, dur: 0.08, vol: 0.1 }); },
     arrow()  { tone({ type: 'triangle', f0: 900, f1: 260, dur: 0.12, vol: 0.16 }); noise({ dur: 0.1, vol: 0.12, freq: 3500, sweep: 800 }); },
     slam()   { tone({ type: 'sine', f0: 110, f1: 38, dur: 0.35, vol: 0.5 }); noise({ dur: 0.25, vol: 0.35, freq: 500, sweep: 90, kind: 'lowpass' }); },
     wave()   { tone({ type: 'sawtooth', f0: 220, f1: 700, dur: 0.3, vol: 0.14 }); noise({ dur: 0.3, vol: 0.14, freq: 800, sweep: 3000, q: 0.6 }); },

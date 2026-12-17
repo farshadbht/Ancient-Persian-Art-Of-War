@@ -62,3 +62,10 @@ ENTER on the title opens **Select Mission**. Medals (Bronze/Silver/Gold) and unl
 
 Boss tips: heavy hits and parry counters drain the Vizier's guard; a broken guard staggers him for bonus damage.
 Parry (`L`) reflects arrows. Roll through telegraphed slams and dashes.
+
+## Pickups & single-file build
+
+Defeated enemies sometimes drop a pomegranate (heals 22 HP; much likelier when you are low on health).
+
+`node tools/build-single.js` inlines the CSS and all scripts into `dist/index.single.html` (one portable file,
+handy for Google AI Studio). Game data lives in `src/config.js`; the loop lives in `src/game.js`.
