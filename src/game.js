@@ -1305,6 +1305,7 @@
       R(ctx, 'rgba(255,255,255,0.3)', 18, 16, mw, 2);
       if (full && !act) Font.draw(ctx, 'E: HEROIC!', 110, 17, { color: (this.clock >> 3) % 2 ? P.heroic : P.white });
       else if (act) Font.draw(ctx, 'HEROIC MODE', 110, 17, { color: P.heroic });
+      ctx.globalAlpha = 0.6; R(ctx, P.ink, 4, 25, Font.width(this.weapon.name) + 4, 8); ctx.globalAlpha = 1;
       Font.draw(ctx, this.weapon.name, 6, 27, { color: this.swapT > 0 && (this.swapT >> 1) % 2 ? P.white : P.steelLight });
       this.drawWeaponBar(ctx);
       // score + combo
